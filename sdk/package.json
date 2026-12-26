@@ -1,35 +1,42 @@
 {
   "name": "@algopayoracle/oracle-sdk",
-  "version": "1.0.6",
-  "description": "Programmable payment oracle SDK — bridge fiat payments to Algorand smart contracts",
-  "main": "src/index.js",
+  "version": "2.0.0",
+  "type": "module",
+  "description": "Programmable post-quantum payment oracle SDK (APC-2) — bridge fiat payments to Algorand smart contracts",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "bin": {
-    "algopay": "bin/algopay.js"
+    "algopay": "./bin/algopay.js"
   },
   "files": [
-    "src",
+    "dist",
     "examples",
     "bin",
     "README.md"
   ],
   "scripts": {
-    "test": "jest",
-    "test:watch": "jest --watch",
-    "test:coverage": "jest --coverage",
-    "example": "node examples/quickstart.js",
-    "example:webhook": "node examples/express-webhook.js",
-    "lint": "node --check src/index.js src/AlgoPayClient.js src/OracleSigner.js",
-    "prepublishOnly": "npm test && npm run lint"
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "lint": "tsc --noEmit",
+    "prepublishOnly": "npm run build && npm run typecheck && npm test"
   },
   "keywords": [
     "algorand",
     "oracle",
+    "apc-2",
+    "falcon-1024",
+    "post-quantum",
     "payments",
     "upi",
     "razorpay",
-    "web3",
-    "blockchain",
-    "ed25519",
+    "stripe",
+    "payu",
+    "phonepe",
+    "x402",
     "smart-contract"
   ],
   "author": "AlgoPay Oracle",
@@ -39,34 +46,119 @@
     "url": "git+https://github.com/PrathamKalburgi/AlgoPay-Oracle.git"
   },
   "homepage": "https://github.com/PrathamKalburgi/AlgoPay-Oracle#readme",
+  "dependencies": {
+    "@algorandfoundation/algokit-utils": "^9.2.3",
+    "@noble/ed25519": "^3.3.0",
+    "@noble/hashes": "^2.5.1",
+    "falcon-1024": "0.2.0"
+  },
   "peerDependencies": {
-    "algosdk": ">=3.0.0"
+    "algosdk": "^3.9.0",
+    "ioredis": ">=5.0.0",
+    "pg": ">=8.0.0",
+    "stripe": ">=14.0.0",
+    "@x402/core": ">=2.0.0",
+    "@x402/avm": ">=2.20.0"
+  },
+  "peerDependenciesMeta": {
+    "ioredis": {
+      "optional": true
+    },
+    "pg": {
+      "optional": true
+    },
+    "stripe": {
+      "optional": true
+    },
+    "@x402/core": {
+      "optional": true
+    },
+    "@x402/avm": {
+      "optional": true
+    }
   },
   "devDependencies": {
-    "algosdk": "^3.0.0",
-    "dotenv": "^16.0.0",
-    "express": "^4.18.0",
-    "express-rate-limit": "^7.0.0",
-    "jest": "^30.4.2",
-    "supertest": "^7.2.2"
+    "@algorandfoundation/algokit-client-generator": "^6.0.2",
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.23.1",
+    "algosdk": "^3.9.0",
+    "tsup": "^8.5.1",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.12"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.0.0"
   },
-  "types": "src/index.d.ts",
   "exports": {
     ".": {
-      "require": "./src/index.js",
-      "types": "./src/index.d.ts"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
-    "./validate": {	
-      "require": "./src/validate.js"
+    "./verify": {
+      "import": {
+        "types": "./dist/verify.d.ts",
+        "default": "./dist/verify.js"
+      },
+      "require": {
+        "types": "./dist/verify.d.cts",
+        "default": "./dist/verify.cjs"
+      }
     },
     "./errors": {
-      "require": "./src/errors.js"
+      "import": {
+        "types": "./dist/errors.d.ts",
+        "default": "./dist/errors.js"
+      },
+      "require": {
+        "types": "./dist/errors.d.cts",
+        "default": "./dist/errors.cjs"
+      }
+    },
+    "./validate": {
+      "import": {
+        "types": "./dist/validate.d.ts",
+        "default": "./dist/validate.js"
+      },
+      "require": {
+        "types": "./dist/validate.d.cts",
+        "default": "./dist/validate.cjs"
+      }
     },
     "./adapters": {
-      "require": "./src/adapters/index.js"
+      "import": {
+        "types": "./dist/adapters/index.d.ts",
+        "default": "./dist/adapters/index.js"
+      },
+      "require": {
+        "types": "./dist/adapters/index.d.cts",
+        "default": "./dist/adapters/index.cjs"
+      }
+    },
+    "./adapters/x402": {
+      "import": {
+        "types": "./dist/adapters/x402.d.ts",
+        "default": "./dist/adapters/x402.js"
+      },
+      "require": {
+        "types": "./dist/adapters/x402.d.cts",
+        "default": "./dist/adapters/x402.cjs"
+      }
+    },
+    "./stores": {
+      "import": {
+        "types": "./dist/stores/index.d.ts",
+        "default": "./dist/stores/index.js"
+      },
+      "require": {
+        "types": "./dist/stores/index.d.cts",
+        "default": "./dist/stores/index.cjs"
+      }
     }
   }
 }
