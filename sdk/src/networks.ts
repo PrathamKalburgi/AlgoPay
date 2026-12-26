@@ -9,8 +9,9 @@ import algosdk, {
   type BaseHTTPClient,
   type BaseHTTPClientError,
   type BaseHTTPClientResponse,
-  type Query,
 } from "algosdk";
+
+type HttpQuery = { format?: string; [key: string]: unknown };
 import type { NetworkKind } from "./apc2.js";
 import { base64ToBytes } from "./bytes.js";
 import { ConfigError } from "./errors.js";
@@ -79,7 +80,7 @@ export interface FailoverOptions {
   fetchImpl?: typeof fetch;
 }
 
-function buildUrl(baseUrl: string, relativePath: string, query?: Query<string>): string {
+function buildUrl(baseUrl: string, relativePath: string, query?: HttpQuery): string {
   const base = baseUrl.replace(/\/+$/, "");
   const path = relativePath.startsWith("/") ? relativePath : `/${relativePath}`;
   const url = new URL(`${base}${path}`);
@@ -140,7 +141,7 @@ class FailoverHTTPClient implements BaseHTTPClient {
     method: "GET" | "POST" | "DELETE",
     relativePath: string,
     body?: Uint8Array,
-    query?: Query<string>,
+    query?: HttpQuery,
     requestHeaders?: Record<string, string>,
   ): Promise<BaseHTTPClientResponse> {
     let lastError: unknown;
@@ -218,7 +219,7 @@ class FailoverHTTPClient implements BaseHTTPClient {
 
   async get(
     relativePath: string,
-    query?: Query<string>,
+    query?: HttpQuery,
     requestHeaders?: Record<string, string>,
   ): Promise<BaseHTTPClientResponse> {
     return this.request("GET", relativePath, undefined, query, requestHeaders);
@@ -227,7 +228,7 @@ class FailoverHTTPClient implements BaseHTTPClient {
   async post(
     relativePath: string,
     data: Uint8Array,
-    query?: Query<string>,
+    query?: HttpQuery,
     requestHeaders?: Record<string, string>,
   ): Promise<BaseHTTPClientResponse> {
     return this.request("POST", relativePath, data, query, requestHeaders);
@@ -236,7 +237,7 @@ class FailoverHTTPClient implements BaseHTTPClient {
   async delete(
     relativePath: string,
     data?: Uint8Array,
-    query?: Query<string>,
+    query?: HttpQuery,
     requestHeaders?: Record<string, string>,
   ): Promise<BaseHTTPClientResponse> {
     return this.request("DELETE", relativePath, data, query, requestHeaders);
@@ -295,8 +296,8 @@ export function createFailoverClients(
   });
 
   return {
-    algod: new algosdk.Algodv2(algodHttp),
-    indexer: new algosdk.Indexer(indexerHttp),
+    algod: new algosdk.Algodv2(algodHttp, ""),
+    indexer: new algosdk.Indexer(indexerHttp, ""),
     config: {
       ...baseCfg,
       algodUrls,

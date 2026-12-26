@@ -1,64 +1,91 @@
 #!/usr/bin/env node
-"use strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const path = require("path");
-const { spawnSync } = require("child_process");
-const pkg = require("../package.json");
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const packageRoot = join(__dirname, "..");
+const pkg = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
 
 const cmd = process.argv[2];
-const packageRoot = path.join(__dirname, "..");
+
+async function runQuickstart() {
+  const appId = Number(process.env.ALGO_APP_ID);
+  if (!Number.isSafeInteger(appId) || appId <= 0) {
+    console.error("ALGO_APP_ID must be set to a deployed AlgoPayOracleV2 App ID (anchor mode was removed in v2).");
+    process.exit(1);
+  }
+  const feePayerMnemonic = process.env.FEE_PAYER_MNEMONIC || process.env.ORACLE_MNEMONIC;
+  if (!feePayerMnemonic) {
+    console.error("FEE_PAYER_MNEMONIC (or ORACLE_MNEMONIC for local dev) is required.");
+    process.exit(1);
+  }
+
+  const algosdk = (await import("algosdk")).default;
+  const { AlgoPayClient, FalconOracleSigner } = await import("../dist/index.js");
+
+  const feeAccount = algosdk.mnemonicToSecretKey(feePayerMnemonic);
+  const signer = FalconOracleSigner.fromSeed();
+  const network = process.env.ALGO_NETWORK || "testnet";
+
+  const client = new AlgoPayClient({
+    signer,
+    feePayer: {
+      addr: feeAccount.addr.toString(),
+      transactionSigner: algosdk.makeBasicAccountTransactionSigner(feeAccount),
+    },
+    network,
+    appId,
+  });
+
+  console.log(`AlgoPay Oracle SDK v${pkg.version} — quickstart (${network}, appId=${appId})`);
+  console.log(`Generated Falcon-1024 oracle key_id (register on-chain before committing):`);
+  console.log(`  ${Buffer.from(signer.keyId).toString("base64")}`);
+  const stats = await client.getStats();
+  console.log(`Current total_verified on-chain: ${stats}`);
+}
 
 switch (cmd) {
   case "quickstart":
-    // Dynamically require the script so it runs within the current Node process
-    require(path.join(__dirname, "../examples/quickstart.js"));
+    await runQuickstart();
     break;
 
-  case "test":
-    console.log("\n Booting AlgoPay Oracle SDK Test Engine...\n");
-    // Spawn Jest in a child process, piping the colors and output back to the terminal
-    const result = spawnSync("npx", ["jest"], {
+  case "test": {
+    console.log("\nRunning AlgoPay Oracle SDK vitest suite...\n");
+    const result = spawnSync("npx", ["vitest", "run"], {
       stdio: "inherit",
       cwd: packageRoot,
-      shell: true
+      shell: true,
     });
-    process.exit(result.status || 0);
-    break;
+    process.exit(result.status ?? 0);
+  }
 
   case "help":
   default:
     if (cmd && cmd !== "help") {
-      console.error(`\n❌ Unknown command: algopay ${cmd}`);
+      console.error(`\nUnknown command: algopay ${cmd}`);
     }
-    
     console.log(`
 AlgoPay Oracle SDK v${pkg.version}
 
-Programmable payment attestations for Algorand.
+Post-quantum programmable payment attestations (APC-2) for Algorand.
 
 Commands:
 
   algopay quickstart
-      Sign, verify and anchor an APC-1 proof
-      
+      Connect to a deployed AlgoPayOracleV2 contract (requires ALGO_APP_ID)
+
   algopay test
-      Run the comprehensive SDK unit test suite
+      Run the SDK vitest unit test suite
 
   algopay help
       Show this help menu
 
-Documentation:
-  https://github.com/PrathamKalburgi/AlgoPay-Oracle
-
-Quick Start:
-
-  Windows PowerShell:
-    $env:ORACLE_MNEMONIC="your 25 words"
-    npx algopay quickstart
-
-  Linux/macOS:
-    export ORACLE_MNEMONIC="your 25 words"
-    npx algopay quickstart
+Quick Start (PowerShell):
+  $env:ALGO_APP_ID="482910482"
+  $env:FEE_PAYER_MNEMONIC="your 25 words"
+  npx algopay quickstart
 `);
     if (cmd && cmd !== "help") process.exit(1);
 }
