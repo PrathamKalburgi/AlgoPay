@@ -10,10 +10,12 @@ from algopy import (
     Bytes,
     Global,
     GlobalState,
+    OpUpFeeSource,
     TransactionType,
     Txn,
     UInt64,
     arc4,
+    ensure_budget,
     gtxn,
     itxn,
     op,
@@ -23,12 +25,16 @@ from algopy import (
 
 from .constants import (
     BLS_G2_PUBKEY_BYTES,
+    CLOCK_SKEW_SECS,
     CURRENCY_BYTES,
     ED25519_PUBKEY_BYTES,
     FALCON1024_PUBKEY_BYTES,
+    GRACE_BUFFER_SECS,
     HYBRID_PUBKEY_BYTES,
+    LOCK_BOX_PREFIX,
     LOCK_MBR_MICROALGO,
     MAX_ACTION_BYTES,
+    MAX_CANONICAL_ID_BYTES,
     ORACLE_ACTIVE,
     ORACLE_BOX_PREFIX,
     ORACLE_REVOKED,
@@ -42,8 +48,15 @@ from .constants import (
     SCHEME_HYBRID,
     WILDCARD_ACTION,
 )
-from .crypto import calc_oracle_mbr_bytes, compute_key_id
-from .types import Bytes3, Bytes32, OracleRecord, PaymentPolicy
+from .crypto import (
+    budget_for_scheme,
+    build_apc2_digest,
+    calc_oracle_mbr_bytes,
+    compute_key_id,
+    scheme_bit,
+    verify_scheme_signature,
+)
+from .types import Bytes3, Bytes32, OracleRecord, PaymentPolicy, PaymentVerifiedV2
 
 
 @subroutine
@@ -239,7 +252,7 @@ class AlgoPayOracleV2(ARC4Contract):
         assert rec.status.as_uint64() == UInt64(ORACLE_REVOKED), "oracle must be revoked first"
 
         if self.paused.value == UInt64(0):
-            assert Global.latest_timestamp >= rec.revoked_at.native + UInt64(
+            assert Global.latest_timestamp >= rec.revoked_at.as_uint64() + UInt64(
                 REVOCATION_AUDIT_SECS
             ), "revocation audit window active"
 
@@ -317,3 +330,148 @@ class AlgoPayOracleV2(ARC4Contract):
             close_remainder_to=Global.zero_address,
             rekey_to=Global.zero_address,
         ).submit()
+
+    # ── APC-2 Verification & Replay-Lock Pruning ──────────────────────────────
+    @arc4.abimethod
+    def verify_payment(
+        self,
+        canonical_id: arc4.String,
+        action: arc4.String,
+        currency: Bytes3,
+        amount_minor: arc4.UInt64,
+        timestamp: arc4.UInt64,
+        expires_at: arc4.UInt64,
+        metadata_hash: Bytes32,
+        oracle_key_id: Bytes32,
+        signature: arc4.DynamicBytes,
+    ) -> arc4.Bool:
+        """Verify an APC-2 oracle-signed payment credential and lock replay box."""
+        assert self.paused.value == UInt64(0), "contract paused"
+
+        canon_bytes = canonical_id.native.bytes
+        assert canon_bytes.length > UInt64(0), "canonical_id cannot be empty"
+        assert canon_bytes.length <= UInt64(MAX_CANONICAL_ID_BYTES), "canonical_id too long"
+
+        action_bytes = action.native.bytes
+        assert action_bytes.length > UInt64(0), "action cannot be empty"
+        assert action_bytes.length <= UInt64(MAX_ACTION_BYTES), "action too long"
+        assert action_bytes != Bytes(WILDCARD_ACTION), "wildcard action reserved"
+
+        validate_optional_mbr_payment()
+
+        oracle_raw, oracle_exists = op.Box.get(_oracle_box_key(oracle_key_id.bytes))
+        assert oracle_exists, "oracle not found"
+        oracle = OracleRecord.from_bytes(oracle_raw)
+        # Strict revocation: never accept proofs from non-ACTIVE oracles, even if backdated.
+        assert oracle.status.as_uint64() == UInt64(ORACLE_ACTIVE), "oracle not active"
+
+        scheme_id = oracle.scheme_id.as_uint64()
+        ensure_budget(budget_for_scheme(scheme_id), fee_source=OpUpFeeSource.GroupCredit)
+
+        policy = _resolve_policy(currency.bytes, action_bytes)
+        assert policy.enabled.native, "policy disabled"
+
+        amt = amount_minor.as_uint64()
+        assert amt >= policy.min_amount_minor.as_uint64(), "amount below minimum"
+        max_amt = policy.max_amount_minor.as_uint64()
+        if max_amt != UInt64(0):
+            assert amt <= max_amt, "amount above maximum"
+
+        mask = policy.allowed_scheme_mask.as_uint64()
+        assert (mask & scheme_bit(scheme_id)) != UInt64(0), "scheme not allowed"
+        threshold = policy.hybrid_threshold_minor.as_uint64()
+        if threshold > UInt64(0) and amt >= threshold:
+            assert (
+                scheme_id == UInt64(SCHEME_HYBRID) or scheme_id == UInt64(SCHEME_BLS_QUORUM)
+            ), "hybrid or quorum scheme required"
+
+        ts = timestamp.as_uint64()
+        exp = expires_at.as_uint64()
+        now = Global.latest_timestamp
+        if ts > now:
+            assert ts - now <= UInt64(CLOCK_SKEW_SECS), "timestamp too far in future"
+        assert exp > ts, "expires_at must exceed timestamp"
+        assert exp - ts <= policy.max_ttl_secs.as_uint64(), "ttl exceeds policy max"
+        assert now <= exp, "proof expired"
+
+        lock_hash = op.sha256(canon_bytes)
+        lock_key = Bytes(LOCK_BOX_PREFIX) + lock_hash
+        existing_lock, already_processed = op.Box.get(lock_key)
+        assert not already_processed, "payment already processed"
+
+        digest = build_apc2_digest(
+            Global.genesis_hash,
+            Global.current_application_id.id,
+            scheme_id,
+            canon_bytes,
+            action_bytes,
+            currency.bytes,
+            amt,
+            ts,
+            exp,
+            metadata_hash.bytes,
+        )
+        sig_ok = verify_scheme_signature(
+            scheme_id,
+            digest,
+            oracle.pubkey.native,
+            signature.native,
+        )
+        assert sig_ok, "invalid oracle signature"
+
+        exp_grace = exp + UInt64(GRACE_BUFFER_SECS)
+        min_retain = now + policy.min_lock_retention_secs.as_uint64()
+        prunable_after = exp_grace if exp_grace >= min_retain else min_retain
+        op.Box.put(lock_key, op.itob(prunable_after))
+
+        self.total_verified.value += UInt64(1)
+
+        arc4.emit(
+            PaymentVerifiedV2(
+                canonical_id=canonical_id,
+                action=action,
+                currency=currency.copy(),
+                amount_minor=amount_minor,
+                timestamp=timestamp,
+                expires_at=expires_at,
+                scheme_id=oracle.scheme_id,
+                oracle_key_id=oracle_key_id.copy(),
+                metadata_hash=metadata_hash.copy(),
+                signer_bitmask=arc4.UInt64(0),
+            )
+        )
+        return arc4.Bool(True)
+
+    @arc4.abimethod
+    def prune_expired_locks(self, lock_hashes: arc4.DynamicArray[Bytes32]) -> arc4.UInt64:
+        """Permissionless keeper method: delete expired replay-lock boxes and return count."""
+        deleted = UInt64(0)
+        now = Global.latest_timestamp
+        for i in urange(lock_hashes.length):
+            lock_hash = lock_hashes[i].copy()
+            lock_key = Bytes(LOCK_BOX_PREFIX) + lock_hash.bytes
+            raw, exists = op.Box.get(lock_key)
+            if exists:
+                prunable_after = op.btoi(raw)
+                if now > prunable_after:
+                    if op.Box.delete(lock_key):
+                        deleted += UInt64(1)
+        return arc4.UInt64(deleted)
+
+    # ── Read-Only Helpers ─────────────────────────────────────────────────────
+    @arc4.abimethod(readonly=True)
+    def check_payment(self, lock_hash: Bytes32) -> arc4.Bool:
+        raw, exists = op.Box.get(Bytes(LOCK_BOX_PREFIX) + lock_hash.bytes)
+        return arc4.Bool(exists)
+
+    @arc4.abimethod(readonly=True)
+    def get_stats(self) -> arc4.UInt64:
+        return arc4.UInt64(self.total_verified.value)
+
+    @arc4.abimethod(readonly=True)
+    def get_oracle_count(self) -> arc4.UInt64:
+        return arc4.UInt64(self.oracle_count.value)
+
+    @arc4.abimethod(readonly=True)
+    def get_active_oracle_count(self) -> arc4.UInt64:
+        return arc4.UInt64(self.active_oracle_count.value)
