@@ -84,14 +84,39 @@ const orderStore = createOrderStore();
 
 // ── SSE Logging Infrastructure ────────────────────────────────────────────────
 const sseClients = new Set();
+const MAX_SSE_CLIENTS = 50;
 const MAX_LOG_HISTORY = 300;
 const logHistory = [];
 
+const REDACTED_KEYS = new Set([
+  "mnemonic",
+  "keysecret",
+  "webhooksecret",
+  "privatekey",
+  "x-admin-key",
+  "authorization",
+  "password",
+  "secret",
+]);
+
+function redactSensitive(value, seen = new WeakSet()) {
+  if (value === null || typeof value !== "object") return value;
+  if (seen.has(value)) return "[Circular]";
+  seen.add(value);
+  if (Array.isArray(value)) return value.map((item) => redactSensitive(item, seen));
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = REDACTED_KEYS.has(k.toLowerCase()) ? "[REDACTED]" : redactSensitive(v, seen);
+  }
+  return out;
+}
+
 function broadcastLog(entry) {
-  logHistory.push(entry);
+  const safeEntry = redactSensitive(entry);
+  logHistory.push(safeEntry);
   if (logHistory.length > MAX_LOG_HISTORY) logHistory.shift();
 
-  const data = `data: ${JSON.stringify(entry)}\n\n`;
+  const data = `data: ${JSON.stringify(safeEntry)}\n\n`;
   for (const res of sseClients) {
     try { res.write(data); } catch { sseClients.delete(res); }
   }
@@ -125,32 +150,49 @@ if (log.child) {
 // ── Adapters ──────────────────────────────────────────────────────────────────
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID;
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
+const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET;
 const hasRazorpay = !!(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET);
 
 let razorpayAdapter = null;
 if (hasRazorpay) {
+  if (IS_PRODUCTION && !RAZORPAY_WEBHOOK_SECRET) {
+    requireEnv("RAZORPAY_WEBHOOK_SECRET");
+  }
   razorpayAdapter = new RazorpayAdapter({
     keyId: RAZORPAY_KEY_ID,
     keySecret: RAZORPAY_KEY_SECRET,
+    webhookSecret: RAZORPAY_WEBHOOK_SECRET,
     orderStore, 
   });
 }
 
 // ── Express Setup ─────────────────────────────────────────────────────────────
 const MAX_BODY = 512 * 1024;
+const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
+
+function decodeNote(note) {
+  if (note instanceof Uint8Array) return Buffer.from(note).toString("utf8");
+  return Buffer.from(note, "base64").toString("utf8");
+}
 
 function rawBody(req, res, next) {
+  if (!BODY_METHODS.has(req.method)) return next();
   const chunks = [];
   let size = 0;
+  let exceeded = false;
   req.on("data", (chunk) => {
+    if (exceeded) return;
     size += chunk.length;
     if (size > MAX_BODY) {
+      exceeded = true;
       req.destroy();
-      return res.status(413).json({ error: "body too large" });
+      if (!res.headersSent) res.status(413).json({ error: "body too large" });
+      return;
     }
     chunks.push(chunk);
   });
   req.on("end", () => {
+    if (exceeded) return;
     req.rawBody = Buffer.concat(chunks);
     try { req.body = JSON.parse(req.rawBody.toString()); } catch { req.body = {}; }
     next();
@@ -192,8 +234,8 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
 publicApp.use(cors({ origin: allowedOrigins, methods: ["GET", "POST"] }));
 publicApp.use(requestLogger);
 publicApp.use((req, res, next) => {
-  if (log.child) {
-    req.log = log.child({ requestId: crypto.randomUUID() });
+  if (req.requestId) {
+    res.setHeader("X-Request-Id", req.requestId);
   }
   next();
 });
@@ -205,7 +247,8 @@ publicApp.use(rawBody);
 publicApp.get("/health", limiterDefault, async (req, res) => {
   try {
     const status = await algodClient.status().do();
-    res.json({ ok: true, network: NETWORK, round: Number(status["last-round"]), demo_mode: DEMO_MODE });
+    const round = status.lastRound ?? status["last-round"];
+    res.json({ ok: true, network: NETWORK, round: round != null ? Number(round) : null, demo_mode: DEMO_MODE });
   } catch (e) {
     res.status(503).json({ ok: false, error: IS_PRODUCTION ? "algod unreachable" : e.message });
   }
@@ -229,9 +272,9 @@ publicApp.post("/create-order", limiterPayment, async (req, res) => {
   if (hasRazorpay) {
     try {
       const order = await razorpayAdapter.createOrder({ amount, currency });
-      if (!order || !order.id) return sendError(res, 502, "Razorpay order creation failed", null, req.log);
-      req.log.info("order created", { order_id: order.id, amount, currency, provider: "razorpay" });
-      return res.json({ provider: "razorpay", order_id: order.id, amount, currency, key_id: RAZORPAY_KEY_ID });
+      if (!order || !order.order_id) return sendError(res, 502, "Razorpay order creation failed", null, req.log);
+      req.log.info("order created", { order_id: order.order_id, amount, currency, provider: "razorpay" });
+      return res.json({ provider: "razorpay", order_id: order.order_id, amount, currency, key_id: RAZORPAY_KEY_ID });
     } catch (e) {
       return sendError(res, 502, "order creation failed", e, req.log);
     }
@@ -293,7 +336,7 @@ publicApp.post("/verify-payment", limiterPayment, async (req, res) => {
     if (!record) return res.status(400).json({ success: false, error: "order not found or expired — call /create-order first" });
 
     await new Promise(r => setTimeout(r, 600));
-    event = { payment_id: `demo_${Date.now()}`, amount: record.amount, currency: record.currency, action, provider: "demo" };
+    event = { payment_id: `demo_${crypto.randomUUID()}`, amount: record.amount, currency: record.currency, action, provider: "demo" };
     req.log.info("demo payment", { amount: event.amount, action });
   }
 
@@ -336,6 +379,7 @@ publicApp.get("/dashboard/stats", limiterDefault, async (_req, res) => {
     oracle_address: oracle.getAddress(), // FIX APPLIED: Using getAddress()
     pubkey_base64:  oracle.getPublicKeyBase64(),
     network:        NETWORK,
+    explorer_base:  explorerBase,
     app_id:         oracle.appId,
     total_verified: 0,
     oracle_count:   0,
@@ -362,12 +406,14 @@ publicApp.get("/dashboard/transactions", limiterDefault, async (req, res) => {
       .filter(t => t.note)
       .map(t => {
         let proof = null;
-        try { proof = JSON.parse(Buffer.from(t.note, "base64").toString("utf8")); } catch { return null; }
+        try { proof = JSON.parse(decodeNote(t.note)); } catch { return null; }
         if (!proof?.canonical_id && !proof?.payment_id) return null;
+        const confirmedRound = t.confirmedRound ?? t["confirmed-round"];
+        const roundTime = t.roundTime ?? t["round-time"];
         return {
           txId:         t.id,
-          round:        t["confirmed-round"],
-          timestamp:    t["round-time"],
+          round:        confirmedRound != null ? Number(confirmedRound) : undefined,
+          timestamp:    roundTime != null ? Number(roundTime) : undefined,
           payment_id:   proof.payment_id,
           canonical_id: proof.canonical_id || proof.payment_id,
           amount:       proof.amount,
@@ -396,6 +442,10 @@ publicApp.get("/dashboard/verify/:txId", limiterDefault, async (req, res) => {
 });
 
 publicApp.get("/events", (req, res) => {
+  if (sseClients.size >= MAX_SSE_CLIENTS) {
+    return res.status(503).json({ error: "too many SSE clients" });
+  }
+
   res.setHeader("Content-Type",  "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection",    "keep-alive");
@@ -410,11 +460,12 @@ publicApp.get("/events", (req, res) => {
   const heartbeat = setInterval(() => {
     try { res.write(": heartbeat\n\n"); } catch { clearInterval(heartbeat); }
   }, 15000);
+  heartbeat.unref?.();
 
   sseClients.add(res);
   log.info("SSE client connected", { total: sseClients.size });
 
-  req.on("close", () => {
+  res.on("close", () => {
     clearInterval(heartbeat);
     sseClients.delete(res);
     log.info("SSE client disconnected", { total: sseClients.size });
@@ -511,11 +562,6 @@ if (require.main === module) {
     log.info(`Razorpay: ${hasRazorpay ? "configured" : "not configured"}`);
     log.info(`Demo mode: ${DEMO_MODE}`);
     log.info(`Admin auth: ${process.env.ADMIN_API_KEY ? "X-Admin-Key required" : "⚠️ no key set"}`);
-    
-    if (IS_PRODUCTION && !process.env.ADMIN_API_KEY) {
-      log.error("ADMIN_API_KEY required in production");
-      process.exit(1);
-    }
   });
 }
 

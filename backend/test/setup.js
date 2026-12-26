@@ -14,6 +14,7 @@ process.env.ALGO_APP_ID = "12345";
 process.env.ADMIN_API_KEY = "test_super_secret_admin_key";
 process.env.RAZORPAY_KEY_ID = "rzp_test_123";
 process.env.RAZORPAY_KEY_SECRET = "test_razorpay_secret";
+process.env.RAZORPAY_WEBHOOK_SECRET = "test_webhook_secret";
 
 // 2. Deeply mock the algosdk to prevent actual blockchain I/O
 jest.mock("algosdk", () => {
@@ -23,7 +24,7 @@ jest.mock("algosdk", () => {
     // Mock the Algod node client
     Algodv2: jest.fn().mockImplementation(() => ({
       status: jest.fn().mockReturnValue({
-        do: jest.fn().mockResolvedValue({ "last-round": 10000 })
+        do: jest.fn().mockResolvedValue({ lastRound: 10000n })
       }),
       getTransactionParams: jest.fn().mockReturnValue({
         do: jest.fn().mockResolvedValue({ minFee: 1000 })
@@ -49,6 +50,7 @@ jest.mock("algosdk", () => {
               amount: 500,
               currency: "INR",
               action: "unlock",
+              app_id: 12345,
               // FIX: Generate a fresh timestamp every time the test runs so the verifier doesn't reject it!
               timestamp: Math.floor(Date.now() / 1000), 
               oracle_address: "A".repeat(58),
@@ -56,7 +58,30 @@ jest.mock("algosdk", () => {
             })).toString("base64")
           }
         })
-      })
+      }),
+      lookupAccountTransactions: jest.fn().mockReturnValue({
+        limit: jest.fn().mockReturnThis(),
+        do: jest.fn().mockResolvedValue({
+          transactions: [
+            {
+              id: "MOCK_V3_TXID",
+              confirmedRound: 10001n,
+              roundTime: 1700000000n,
+              note: new Uint8Array(Buffer.from(JSON.stringify({
+                apc: "1",
+                payment_id: "pay_v3",
+                canonical_id: "razorpay:pay_v3",
+                amount: 750,
+                currency: "INR",
+                action: "unlock",
+                provider: "razorpay",
+                app_id: 12345,
+                oracle_address: "A".repeat(58),
+              }))),
+            },
+          ],
+        }),
+      }),
     })),
     // Mock cryptographic functions for deterministic output
     mnemonicToSecretKey: jest.fn(() => ({ addr: "MOCK_ORACLE_ADDR", sk: new Uint8Array(64) })),

@@ -5,16 +5,17 @@
  */
 
 require("./setup");
+const crypto = require("crypto");
 const request = require("supertest");
 const { publicApp } = require("../index");
 const { RazorpayAdapter } = require("@algopayoracle/oracle-sdk");
 
-// Mock the razorpay adapter's network call so our backend doesn't try to make real
-// HTTP POST requests to api.razorpay.com when creating an order.
+// Mock the razorpay adapter's network call using the real SDK return shape
 jest.spyOn(RazorpayAdapter.prototype, 'createOrder').mockResolvedValue({
-  id: "order_MOCK_123",
-  amount: 50000, // Razorpay inherently uses base units (paise)
-  currency: "INR"
+  order_id: "order_MOCK_123",
+  amount: 500,
+  currency: "INR",
+  key_id: "rzp_test_123",
 });
 
 describe("Public API - Order Creation", () => {
@@ -29,7 +30,7 @@ describe("Public API - Order Creation", () => {
       expect(response.body.error).toMatch(/positive integer/);
     });
 
-    it("should successfully create a Razorpay order, normalizing the amount back from paise", async () => {
+    it("should successfully create a Razorpay order using SDK order_id shape", async () => {
       const response = await request(publicApp)
         .post("/create-order")
         .send({ amount: 500, currency: "INR" });
@@ -37,8 +38,25 @@ describe("Public API - Order Creation", () => {
       expect(response.status).toBe(200);
       expect(response.body.provider).toBe("razorpay");
       expect(response.body.order_id).toBe("order_MOCK_123");
-      // Ensures the backend/adapter correctly translated 50000 paise back to 500 INR
-      expect(response.body.amount).toBe(500); 
+      expect(response.body.amount).toBe(500);
+      expect(response.body.currency).toBe("INR");
+      expect(response.body.key_id).toBe("rzp_test_123");
+    });
+
+    it("should emit a single consistent x-request-id header without generating a duplicate UUID", async () => {
+      const uuidSpy = jest.spyOn(crypto, "randomUUID");
+      try {
+        const response = await request(publicApp)
+          .post("/create-order")
+          .send({ amount: 500, currency: "INR" });
+
+        expect(response.status).toBe(200);
+        expect(uuidSpy).toHaveBeenCalledTimes(1);
+        expect(response.headers["x-request-id"]).toBeDefined();
+        expect(response.headers["x-request-id"]).toBe(uuidSpy.mock.results[0].value);
+      } finally {
+        uuidSpy.mockRestore();
+      }
     });
   });
 

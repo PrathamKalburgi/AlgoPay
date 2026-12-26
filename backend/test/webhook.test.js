@@ -34,8 +34,13 @@ describe("Public API - Razorpay Webhook Ingestion", () => {
   // Stringify the payload exactly as it would arrive over the wire
   const rawBodyString = JSON.stringify(mockWebhookPayload);
 
-  // 2. Generate the expected HMAC signature using the dummy secret defined in setup.js
+  // 2. Generate the expected HMAC signature using RAZORPAY_WEBHOOK_SECRET from setup.js
   const validSignature = crypto
+    .createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET)
+    .update(rawBodyString)
+    .digest("hex");
+
+  const keySecretSignature = crypto
     .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
     .update(rawBodyString)
     .digest("hex");
@@ -59,6 +64,17 @@ describe("Public API - Razorpay Webhook Ingestion", () => {
         .set("x-razorpay-signature", "12345_spoofed_invalid_signature_string_67890")
         .send(rawBodyString);
         
+      expect(response.status).toBe(401);
+      expect(response.body.error).toMatch(/invalid signature/);
+    });
+
+    it("should reject webhooks signed with RAZORPAY_KEY_SECRET instead of RAZORPAY_WEBHOOK_SECRET", async () => {
+      const response = await request(publicApp)
+        .post("/webhook/razorpay")
+        .set("Content-Type", "application/json")
+        .set("x-razorpay-signature", keySecretSignature)
+        .send(rawBodyString);
+
       expect(response.status).toBe(401);
       expect(response.body.error).toMatch(/invalid signature/);
     });

@@ -16,13 +16,19 @@ describe("Public API - Health & Info", () => {
   
   describe("GET /health", () => {
     it("should return 200 OK and correctly parsed Algorand network status", async () => {
-      const response = await request(publicApp).get("/health");
-      
-      expect(response.status).toBe(200);
-      expect(response.body.ok).toBe(true);
-      // The round should match the `10000` returned by our Algod status mock in setup.js
-      expect(response.body.round).toBe(10000); 
-      expect(response.body.network).toBeDefined();
+      const concatSpy = jest.spyOn(Buffer, "concat");
+      try {
+        const response = await request(publicApp).get("/health");
+        
+        expect(response.status).toBe(200);
+        expect(response.body.ok).toBe(true);
+        // The round should match the v3 `lastRound: 10000n` returned by our Algod status mock in setup.js
+        expect(response.body.round).toBe(10000);
+        expect(response.body.network).toBeDefined();
+        expect(concatSpy).not.toHaveBeenCalled();
+      } finally {
+        concatSpy.mockRestore();
+      }
     });
   });
 
