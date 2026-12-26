@@ -7,3 +7,9 @@ Thumbs.db
 venv/
 env/
 .env
+.env.local
+node_modules/
+dist/
+coverage/
+*.zip
+.superpowers/
