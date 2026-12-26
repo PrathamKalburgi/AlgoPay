@@ -3,7 +3,7 @@
  * Tests Razorpay and Stripe webhook parsing and HMAC validations.
  */
 
-const { RazorpayAdapter, StripeAdapter, ProviderAuthError } = require("../src");
+const { RazorpayAdapter, StripeAdapter } = require("../src");
 const crypto = require("crypto");
 
 // Virtually mock the Stripe SDK so the adapter doesn't throw the "install stripe" error.
@@ -49,6 +49,35 @@ describe("SDK - Payment Adapters", () => {
       const authSig = crypto.createHmac("sha256", "test_secret").update(authPayload).digest("hex");
       expect(adapter.parseWebhook(authPayload, authSig)).toBeNull();
     });
+
+    it("should verify webhooks using webhookSecret and reject keySecret when both are set", () => {
+      const splitAdapter = new RazorpayAdapter({
+        keySecret: "test_key_secret",
+        webhookSecret: "test_webhook_secret",
+        keyId: "test_id"
+      });
+      const webhookSig = crypto.createHmac("sha256", "test_webhook_secret").update(payload).digest("hex");
+      const keySig = crypto.createHmac("sha256", "test_key_secret").update(payload).digest("hex");
+
+      expect(splitAdapter.parseWebhook(payload, webhookSig)).toEqual({
+        payment_id: "pay_123",
+        amount: 500,
+        currency: "INR",
+        action: "unlock",
+        provider: "razorpay"
+      });
+      expect(splitAdapter.parseWebhook(payload, keySig)).toBeNull();
+    });
+
+    it("should reject non-hex and odd-length signatures cleanly without throwing", () => {
+      const splitAdapter = new RazorpayAdapter({
+        keySecret: "test_key_secret",
+        webhookSecret: "test_webhook_secret"
+      });
+      expect(splitAdapter.parseWebhook(payload, "zzzz")).toBeNull();
+      expect(splitAdapter.parseWebhook(payload, "a".repeat(63))).toBeNull();
+      expect(splitAdapter.parseWebhook(payload, "z".repeat(64))).toBeNull();
+    });
   });
 
   describe("StripeAdapter", () => {
@@ -92,9 +121,13 @@ describe("SDK - Payment Adapters", () => {
       expect(["cs_123", "pi_123"]).toContain(event.payment_id);
     });
 
-    it("should throw ProviderAuthError on bad signature headers", () => {
-      expect(() => adapter.parseWebhook(sessionPayload, `t=${sessionTimestamp},v1=bad_hmac`))
-        .toThrow(ProviderAuthError);
+    it("should return null on bad signature headers without throwing and invoke onAuthError", () => {
+      const onAuthError = jest.fn();
+      const observedAdapter = new StripeAdapter({ webhookSecret: "whsec_test", onAuthError });
+      expect(() => observedAdapter.parseWebhook(sessionPayload, `t=${sessionTimestamp},v1=bad_hmac`)).not.toThrow();
+      expect(observedAdapter.parseWebhook(sessionPayload, `t=${sessionTimestamp},v1=bad_hmac`)).toBeNull();
+      expect(onAuthError).toHaveBeenCalledTimes(2);
+      expect(adapter.parseWebhook(sessionPayload, `t=${sessionTimestamp},v1=bad_hmac`)).toBeNull();
     });
   });
 });

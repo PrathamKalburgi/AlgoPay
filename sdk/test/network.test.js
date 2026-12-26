@@ -1,9 +1,16 @@
 /**
  * SDK Unit Tests — Network Configurations
  */
-const { createClients, createCustomClients } = require("../src");
+const { NETWORKS, createClients, createCustomClients } = require("../src");
 
 describe("SDK - Networks", () => {
+  it("should default testnet and mainnet endpoints to *.4160.nodely.dev", () => {
+    expect(NETWORKS.testnet.algodServer).toBe("https://testnet-api.4160.nodely.dev");
+    expect(NETWORKS.testnet.indexerServer).toBe("https://testnet-idx.4160.nodely.dev");
+    expect(NETWORKS.mainnet.algodServer).toBe("https://mainnet-api.4160.nodely.dev");
+    expect(NETWORKS.mainnet.indexerServer).toBe("https://mainnet-idx.4160.nodely.dev");
+  });
+
   it("should create predefined clients for testnet", () => {
     const clients = createClients("testnet");
     expect(clients.algod).toBeDefined();

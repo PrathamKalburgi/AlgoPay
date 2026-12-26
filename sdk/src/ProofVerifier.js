@@ -20,6 +20,13 @@ const { OracleSigner }    = require("./OracleSigner");
 const { validateAPC1Structure, isSupportedVersion, isExpired } = require("./apc1");
 const { InvalidSignatureError, ProofExpiredError } = require("./errors");
 
+function decodeTxnNote(note) {
+  if (note instanceof Uint8Array) {
+    return Buffer.from(note).toString("utf8");
+  }
+  return Buffer.from(note, "base64").toString("utf8");
+}
+
 class ProofVerifier {
   /**
    * @param {object} opts
@@ -39,6 +46,7 @@ class ProofVerifier {
    * @param {string} [opts.expectedOracleAddress]
    * @param {string} [opts.expectedAction]
    * @param {number} [opts.maxAgeSecs]         - default 300
+   * @param {boolean} [opts.ignoreExpiry]      - skip proof age check (e.g. historical lookup)
    * @returns {{ valid: boolean, reason?: string, proof?: object }}
    */
   verifyOffchain(proof, opts = {}) {
@@ -48,25 +56,27 @@ class ProofVerifier {
     }
 
     // 2. Required fields (works for both full APC-1 and internal proof objects)
-    const required = ["payment_id", "canonical_id", "amount", "currency", "action", "timestamp", "oracle_address", "signature"];
+    const required = ["payment_id", "canonical_id", "amount", "currency", "action", "timestamp", "app_id", "oracle_address", "signature"];
     for (const f of required) {
       if (proof[f] == null) return { valid: false, reason: `missing required field: ${f}` };
     }
 
     // 3. canonical_id consistency check
-    //    If provider is set and not "unknown", canonical_id should start with "provider:"
+    //    If provider is set and not "unknown", canonical_id must start with "provider:"
     if (proof.provider && proof.provider !== "unknown") {
       const expected_prefix = `${proof.provider}:`;
-      if (!proof.canonical_id.startsWith(expected_prefix) && proof.canonical_id !== proof.payment_id) {
+      if (!proof.canonical_id.startsWith(expected_prefix)) {
         return { valid: false, reason: `canonical_id "${proof.canonical_id}" does not match provider "${proof.provider}"` };
       }
     }
 
     // 4. Expiry
-    const maxAge = opts.maxAgeSecs ?? 300;
-    if (isExpired(proof, maxAge)) {
-      const age = Math.floor(Date.now() / 1000) - proof.timestamp;
-      return { valid: false, reason: `proof expired — age ${age}s exceeds maximum ${maxAge}s` };
+    if (!opts.ignoreExpiry) {
+      const maxAge = opts.maxAgeSecs ?? 300;
+      if (isExpired(proof, maxAge)) {
+        const age = Math.floor(Date.now() / 1000) - proof.timestamp;
+        return { valid: false, reason: `proof expired — age ${age}s exceeds maximum ${maxAge}s` };
+      }
     }
 
     // 5. Oracle address filter
@@ -109,7 +119,7 @@ class ProofVerifier {
 
     let proof;
     try {
-      proof = JSON.parse(Buffer.from(txn.note, "base64").toString("utf8"));
+      proof = JSON.parse(decodeTxnNote(txn.note));
     } catch {
       return { valid: false, reason: "note field is not valid JSON", txId };
     }

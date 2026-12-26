@@ -9,7 +9,7 @@ describe("SDK - ProofVerifier", () => {
   let verifier;
   const mockProof = {
     apc: "1", payment_id: "pay_1", canonical_id: "razorpay:pay_1", provider: "razorpay",
-    amount: 1000, currency: "INR", action: "unlock", timestamp: 1600000000,
+    amount: 1000, currency: "INR", action: "unlock", timestamp: 1600000000, app_id: 999,
     oracle_address: "MOCK_ADDR", signature: "base64"
   };
 
@@ -37,10 +37,30 @@ describe("SDK - ProofVerifier", () => {
       expect(result.reason).toMatch(/unsupported APC version/);
     });
 
+    it("fails if app_id is missing", () => {
+      const noAppId = { ...mockProof };
+      delete noAppId.app_id;
+      const result = verifier.verifyOffchain(noAppId);
+      expect(result.valid).toBe(false);
+      expect(result.reason).toMatch(/app_id/);
+    });
+
     it("fails if canonical_id does not correctly namespace the provider", () => {
       const result = verifier.verifyOffchain({ ...mockProof, canonical_id: "stripe:pay_1" });
       expect(result.valid).toBe(false);
       expect(result.reason).toMatch(/does not match provider/);
+    });
+
+    it("fails if canonical_id equals raw payment_id when provider is not unknown", () => {
+      const result = verifier.verifyOffchain({ ...mockProof, provider: "razorpay", canonical_id: "pay_1" });
+      expect(result.valid).toBe(false);
+      expect(result.reason).toMatch(/does not match provider/);
+    });
+
+    it("allows an expired proof when ignoreExpiry is true", () => {
+      jest.setSystemTime(1600000500 * 1000); // 500s later
+      const result = verifier.verifyOffchain(mockProof, { maxAgeSecs: 300, ignoreExpiry: true });
+      expect(result.valid).toBe(true);
     });
 
     it("fails if proof exceeds max age", () => {
@@ -76,6 +96,22 @@ describe("SDK - ProofVerifier", () => {
       
       expect(result.valid).toBe(true);
       expect(result.txId).toBe("TX_123");
+    });
+
+    it("decodes Uint8Array txn.note (algosdk v3 shape) and honors ignoreExpiry", async () => {
+      jest.setSystemTime(1600001000 * 1000); // 1000s later
+      const mockIndexer = {
+        lookupTransactionByID: jest.fn().mockReturnValue({
+          do: jest.fn().mockResolvedValue({
+            transaction: { note: new TextEncoder().encode(JSON.stringify(mockProof)) }
+          })
+        })
+      };
+      const networkVerifier = new ProofVerifier({ indexer: mockIndexer });
+      const result = await networkVerifier.verifyTxn("TX_V3", { ignoreExpiry: true });
+
+      expect(result.valid).toBe(true);
+      expect(result.txId).toBe("TX_V3");
     });
 
     it("returns false if indexer throws or transaction has no note", async () => {

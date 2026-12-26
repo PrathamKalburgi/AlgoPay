@@ -11,17 +11,27 @@ const crypto = require("crypto");
 const https  = require("https");
 const { ProviderAuthError, ConfigError } = require("../errors");
 
+let warnedMissingWebhookSecret = false;
+
 class RazorpayAdapter {
   /**
    * @param {object} opts
-   * @param {string}    opts.keySecret     - Razorpay key secret
-   * @param {string}    [opts.keyId]       - Razorpay key ID (required for createOrder)
-   * @param {object}    [opts.orderStore]  - shared order store (set/get/consume/delete async interface)
+   * @param {string}    opts.keySecret      - Razorpay key secret
+   * @param {string}    [opts.webhookSecret] - Razorpay webhook signing secret (recommended)
+   * @param {string}    [opts.keyId]        - Razorpay key ID (required for createOrder)
+   * @param {object}    [opts.orderStore]   - shared order store (set/get/consume/delete async interface)
    * @param {string}    [opts.defaultAction]
    */
-  constructor({ keySecret, keyId, orderStore, defaultAction = "unlock" } = {}) {
+  constructor({ keySecret, webhookSecret, keyId, orderStore, defaultAction = "unlock" } = {}) {
     if (!keySecret) throw new ConfigError("RazorpayAdapter: keySecret is required");
     this.keySecret     = keySecret;
+    this.webhookSecret = webhookSecret || null;
+    if (!this.webhookSecret && !warnedMissingWebhookSecret) {
+      warnedMissingWebhookSecret = true;
+      console.warn(
+        "[AlgoPay SDK] Deprecation warning: RazorpayAdapter constructed without webhookSecret; falling back to keySecret. Pass webhookSecret explicitly."
+      );
+    }
     this.keyId         = keyId;
     this.orderStore    = orderStore || null;
     this.defaultAction = defaultAction;
@@ -39,9 +49,11 @@ class RazorpayAdapter {
    * @returns {import("../index").PaymentEvent|null}
    */
   parseWebhook(rawBody, signature) {
-    if (!signature) return null;
+    if (!signature || typeof signature !== "string") return null;
+    if (!/^[0-9a-f]+$/i.test(signature) || signature.length % 2 !== 0) return null;
 
-    const expected = crypto.createHmac("sha256", this.keySecret).update(rawBody).digest();
+    const secret   = this.webhookSecret || this.keySecret;
+    const expected = crypto.createHmac("sha256", secret).update(rawBody).digest();
     const received = Buffer.from(signature, "hex");
     if (expected.length !== received.length) return null;
     if (!crypto.timingSafeEqual(expected, received)) return null;

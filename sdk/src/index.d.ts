@@ -91,6 +91,8 @@ export interface VerifyOptions {
   expectedAction?: string;
   /** Maximum proof age in seconds (default: 300) */
   maxAgeSecs?: number;
+  /** Skip proof expiry validation (e.g. historical transaction lookup) */
+  ignoreExpiry?: boolean;
 }
 
 // ─── PaymentAdapter interface ─────────────────────────────────────────────────
@@ -246,6 +248,7 @@ export interface OrderStore {
 
 export interface RazorpayAdapterOptions {
   keySecret: string;
+  webhookSecret?: string;
   keyId?: string;
   orderStore?: OrderStore;
   defaultAction?: string;
@@ -270,6 +273,7 @@ export interface StripeAdapterOptions {
   webhookSecret: string;
   secretKey?: string;
   defaultAction?: string;
+  onAuthError?: (error: Error) => void;
 }
 
 export declare class StripeAdapter implements PaymentAdapter {

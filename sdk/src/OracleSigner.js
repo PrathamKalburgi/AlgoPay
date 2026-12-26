@@ -45,6 +45,10 @@ class OracleSigner {
     // Delegate validation to validatePaymentEvent — consistent typed errors
     validatePaymentEvent({ payment_id, amount, action, currency, provider });
 
+    if (typeof provider === "string" && provider.includes(":")) {
+      throw new ConfigError(`OracleSigner: provider must not contain ":" (got "${provider}")`);
+    }
+
     // canonical_id = namespaced box key used on-chain for replay protection.
     // Prevents cross-provider replay: razorpay:pay_ABC != stripe:pay_ABC.
     // "unknown" provider falls back to raw payment_id (demo/manual mode).
@@ -114,9 +118,10 @@ class OracleSigner {
    */
   static verifyOffchain(proof) {
     try {
+      if (proof.app_id == null) return false;
       const id      = proof.canonical_id || proof.payment_id;
       const message = OracleSigner.buildMessage(
-        id, proof.action, proof.currency || "INR", proof.amount, proof.timestamp, proof.app_id || 0
+        id, proof.action, proof.currency || "INR", proof.amount, proof.timestamp, proof.app_id
       );
       const sigBytes = Buffer.from(proof.signature, "base64");
       return algosdk.verifyBytes(message, sigBytes, proof.oracle_address);

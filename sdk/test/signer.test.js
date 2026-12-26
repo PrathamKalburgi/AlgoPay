@@ -65,4 +65,23 @@ describe("SDK - OracleSigner", () => {
     algosdk.verifyBytes.mockImplementationOnce(() => { throw new Error("Corrupt"); });
     expect(OracleSigner.verifyOffchain(proof)).toBe(false);
   });
+
+  it("verifyOffchain should return false when app_id is omitted or undefined", () => {
+    algosdk.verifyBytes.mockReturnValue(true);
+    const missing = {
+      canonical_id: "razorpay:pay_123", action: "unlock", currency: "INR",
+      amount: 100, timestamp: 1600000000, signature: "base64", oracle_address: "MOCK_ADDR"
+    };
+    const undef = { ...missing, app_id: undefined };
+
+    expect(OracleSigner.verifyOffchain(missing)).toBe(false);
+    expect(OracleSigner.verifyOffchain(undef)).toBe(false);
+    expect(algosdk.verifyBytes).not.toHaveBeenCalled();
+  });
+
+  it("sign should reject provider containing colon", () => {
+    const signer = new OracleSigner(MOCK_MNEMONIC);
+    expect(() => signer.sign({ payment_id: "pay_123", amount: 100, provider: "razorpay:spoof" }))
+      .toThrow(ConfigError);
+  });
 });

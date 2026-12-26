@@ -32,6 +32,11 @@ const { createClients } = require("./networks");
 const { toAPC1 }        = require("./apc1");
 const { ConfigError }   = require("./errors");
 
+function decodeStateKey(key) {
+  if (typeof key === "string") return Buffer.from(key, "base64").toString("utf8");
+  return Buffer.from(key).toString("utf8");
+}
+
 class AlgoPayClient {
   /**
    * @param {object} opts
@@ -170,7 +175,7 @@ class AlgoPayClient {
     const info  = await this.algod.getApplicationByID(this.appId).do();
     // FIX: Fallback to handle both algosdk v2 and v3 response structures
     const state = info.params["global-state"] || info.params.globalState || [];
-    const entry = state.find(s => Buffer.from(s.key, "base64").toString() === "total_verified");
+    const entry = state.find(s => decodeStateKey(s.key) === "total_verified");
     return entry ? Number(entry.value.uint) : 0;
   }
 
@@ -179,7 +184,7 @@ class AlgoPayClient {
     const info  = await this.algod.getApplicationByID(this.appId).do();
     // FIX: Fallback to handle both algosdk v2 and v3 response structures
     const state = info.params["global-state"] || info.params.globalState || [];
-    const entry = state.find(s => Buffer.from(s.key, "base64").toString() === "oracle_count");
+    const entry = state.find(s => decodeStateKey(s.key) === "oracle_count");
     return entry ? Number(entry.value.uint) : 0;
   }
 
@@ -194,8 +199,8 @@ class AlgoPayClient {
 
   async _submitProof(proof) {
     const params = await this.algod.getTransactionParams().do();
-    params.flatFee = true;
-    params.fee     = Math.max(Number(params.minFee ?? 1000), 1000) * 8;
+    const minFee = Math.max(Number(params.minFee ?? 1000), 1000);
+    const cloneParams = () => ({ ...params, flatFee: true, fee: minFee });
 
     // proof JSON in note = the anchor. Indexer picks this up for verifyProof().
     const note = new TextEncoder().encode(JSON.stringify(proof));
@@ -228,7 +233,7 @@ class AlgoPayClient {
       for (let i = 1; i <= 3; i++) {
         atc.addMethodCall({
           appID: this.appId, method: nopMethod, methodArgs: [],
-          sender: this.signer.address, suggestedParams: params,
+          sender: this.signer.address, suggestedParams: cloneParams(),
           note: new TextEncoder().encode(`pad${i}`), signer,
         });
       }
@@ -250,7 +255,7 @@ class AlgoPayClient {
           { appIndex: 0, name: Buffer.from(oraclePubKeyBytes) },             // oracle registry
           { appIndex: 0, name: new TextEncoder().encode(proof.canonical_id) }, // replay lock
         ],
-        sender: this.signer.address, suggestedParams: params, note, signer,
+        sender: this.signer.address, suggestedParams: cloneParams(), note, signer,
       });
 
       const result = await atc.execute(this.algod, 6);
@@ -260,7 +265,7 @@ class AlgoPayClient {
       // Anchor mode — 0-ALGO self-payment, proof JSON in note field
       const txn = algosdk.makePaymentTxnWithSuggestedParamsFromObject({
         sender: this.signer.address, receiver: this.signer.address, amount: 0,
-        note, suggestedParams: params,
+        note, suggestedParams: cloneParams(),
       });
       const signed = txn.signTxn(this.signer.account.sk);
       const { txid } = await this.algod.sendRawTransaction(signed).do();
@@ -271,8 +276,8 @@ class AlgoPayClient {
 
   async _oracleAdminCall(methodName, pubkeyBytes) {
     const params = await this.algod.getTransactionParams().do();
-    params.flatFee = true;
-    params.fee     = Math.max(Number(params.minFee ?? 1000), 1000) * 2;
+    const minFee = Math.max(Number(params.minFee ?? 1000), 1000);
+    const txParams = { ...params, flatFee: true, fee: minFee };
 
     const method = new algosdk.ABIMethod({
       name: methodName, args: [{ name: "pubkey", type: "byte[]" }], returns: { type: "void" },
@@ -283,7 +288,7 @@ class AlgoPayClient {
       appID: this.appId, method,
       methodArgs: [Buffer.from(pubkeyBytes)],
       boxes:      [{ appIndex: 0, name: Buffer.from(pubkeyBytes) }],
-      sender: this.signer.address, suggestedParams: params, signer,
+      sender: this.signer.address, suggestedParams: txParams, signer,
     });
     const result = await atc.execute(this.algod, 4);
     return result.txIDs[0];

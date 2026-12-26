@@ -15,19 +15,21 @@
  *   const result  = await client.verifyAndCommit(event);
  */
 
-const { ProviderAuthError, ConfigError } = require("../errors");
+const { ConfigError } = require("../errors");
 
 class StripeAdapter {
   /**
    * @param {object} opts
-   * @param {string} opts.webhookSecret  - Stripe webhook signing secret (whsec_...)
-   * @param {string} [opts.secretKey]    - Stripe secret key (sk_test_... or sk_live_...)
+   * @param {string} opts.webhookSecret      - Stripe webhook signing secret (whsec_...)
+   * @param {string} [opts.secretKey]        - Stripe secret key (sk_test_... or sk_live_...)
    * @param {string} [opts.defaultAction]
+   * @param {Function} [opts.onAuthError]    - optional callback invoked with verification error
    */
-  constructor({ webhookSecret, secretKey, defaultAction = "unlock" } = {}) {
+  constructor({ webhookSecret, secretKey, defaultAction = "unlock", onAuthError } = {}) {
     if (!webhookSecret) throw new ConfigError("StripeAdapter: webhookSecret is required");
     this.webhookSecret = webhookSecret;
     this.defaultAction = defaultAction;
+    this.onAuthError   = typeof onAuthError === "function" ? onAuthError : null;
 
     // Lazy-load stripe — not a hard SDK dependency
     try {
@@ -41,7 +43,7 @@ class StripeAdapter {
   /**
    * Parse and verify a Stripe webhook event.
    * Stripe's SDK uses a timing-safe comparison internally.
-   * Returns null on non-payment events, throws ProviderAuthError on bad sig.
+   * Returns null on invalid signature or non-payment events (never throws on auth failure).
    *
    * @param {Buffer} rawBody    - raw request body (Buffer, not parsed)
    * @param {string} signature  - stripe-signature header value
@@ -55,7 +57,8 @@ class StripeAdapter {
       // Stripe constructEvent uses timing-safe HMAC internally
       event = this.stripe.webhooks.constructEvent(rawBody, signature, this.webhookSecret);
     } catch (e) {
-      throw new ProviderAuthError("stripe", e.message);
+      if (this.onAuthError) this.onAuthError(e);
+      return null;
     }
 
     // Only handle successful payment intents

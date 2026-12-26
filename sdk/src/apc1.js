@@ -84,6 +84,8 @@ function validateAPC1Structure(cred) {
   if (cred.chain !== "algorand")                     errors.push("chain must be 'algorand'");
   if (!["localnet", "testnet", "mainnet"].includes(cred.network))
                                                      errors.push("network must be localnet, testnet, or mainnet");
+  if (cred.app_id !== null && !(Number.isInteger(cred.app_id) && cred.app_id >= 0))
+                                                     errors.push("app_id must be a non-negative integer or null");
 
   return { valid: errors.length === 0, errors };
 }

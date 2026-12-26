@@ -60,6 +60,24 @@ describe("SDK - APC-1 Credential Standard", () => {
       expect(result.errors).toContain("network must be localnet, testnet, or mainnet");
       expect(result.errors.some(e => e.includes("unsupported apc version"))).toBe(true);
     });
+
+    it("should reject missing, string, or negative app_id while allowing null or non-negative integers", () => {
+      const missingAppId = toAPC1(mockProof);
+      delete missingAppId.app_id;
+      expect(validateAPC1Structure(missingAppId).valid).toBe(false);
+
+      const stringAppId = toAPC1(mockProof);
+      stringAppId.app_id = "999";
+      expect(validateAPC1Structure(stringAppId).valid).toBe(false);
+
+      const negativeAppId = toAPC1(mockProof);
+      negativeAppId.app_id = -1;
+      expect(validateAPC1Structure(negativeAppId).valid).toBe(false);
+
+      expect(validateAPC1Structure(toAPC1(mockProof, { appId: null })).valid).toBe(true);
+      expect(validateAPC1Structure(toAPC1(mockProof, { appId: 0 })).valid).toBe(true);
+      expect(validateAPC1Structure(toAPC1(mockProof, { appId: 999 })).valid).toBe(true);
+    });
   });
 
   describe("isExpired", () => {
