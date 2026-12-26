@@ -26,6 +26,23 @@ function Spinner({ size = 16 }) {
   return <div style={{ width:size, height:size, border:"2px solid var(--border)", borderTop:"2px solid var(--accent)", borderRadius:"50%", animation:"spin .8s linear infinite", flexShrink:0 }} />;
 }
 
+function formatFiat(amount, currency = "INR") {
+  if (amount == null || amount === "") return "—";
+  const num = Number(amount);
+  const code = typeof currency === "string" && currency.trim() ? currency.trim().toUpperCase() : "INR";
+  if (!Number.isFinite(num)) return `${amount} ${code}`.trim();
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: Number.isInteger(num) ? 0 : 2,
+      maximumFractionDigits: 2,
+    }).format(num);
+  } catch {
+    return `${num} ${code}`;
+  }
+}
+
 // ── Tab nav ───────────────────────────────────────────────────────────────────
 const TABS = [
   { id:"txns",    label:"Transactions"         },
@@ -45,11 +62,12 @@ function TxnsTab({ stats }) {
   const [selected, setSelected] = useState(null);
 
   useEffect(() => {
-    setLoading(true);
+    let cancelled = false;
     fetch(`${API}/dashboard/transactions?limit=50`)
       .then(r => r.json())
-      .then(d => { setTxns(d.transactions || []); setLoading(false); })
-      .catch(() => setLoading(false));
+      .then(d => { if (!cancelled) { setTxns(d.transactions || []); setLoading(false); } })
+      .catch(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, []);
 
   const filtered = txns.filter(t => {
@@ -100,7 +118,7 @@ function TxnsTab({ stats }) {
       {/* Table */}
       <Card style={{ overflow:"hidden" }}>
         {/* Table header */}
-        <div style={{ display:"grid", gridTemplateColumns:"2fr 1fr 80px 80px 1fr 90px", gap:0, padding:"10px 18px", borderBottom:"1px solid var(--border)", background:"var(--elevated)" }}>
+        <div style={{ display:"grid", gridTemplateColumns:"2fr 1fr 100px 80px 1fr 90px", gap:0, padding:"10px 18px", borderBottom:"1px solid var(--border)", background:"var(--elevated)" }}>
           {["Canonical ID","Provider","Amount","Action","Tx ID","Time"].map(h => (
             <div key={h} style={{ color:"var(--text2)", fontFamily:"var(--mono)", fontSize:10, letterSpacing:"1px" }}>{h}</div>
           ))}
@@ -121,7 +139,7 @@ function TxnsTab({ stats }) {
         {!loading && filtered.map((t, i) => (
           <div key={t.txId} onClick={() => setSelected(selected?.txId === t.txId ? null : t)}
             style={{
-              display:"grid", gridTemplateColumns:"2fr 1fr 80px 80px 1fr 90px", gap:0,
+              display:"grid", gridTemplateColumns:"2fr 1fr 100px 80px 1fr 90px", gap:0,
               padding:"12px 18px", borderBottom: i < filtered.length-1 ? "1px solid var(--border2)" : "none",
               cursor:"pointer", transition:"background .15s",
               background: selected?.txId === t.txId ? "var(--accent-dim)" : "transparent",
@@ -131,7 +149,7 @@ function TxnsTab({ stats }) {
           >
             <div style={{ fontFamily:"var(--mono)", fontSize:11, color:"var(--accent)", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", paddingRight:12 }}>{t.canonical_id}</div>
             <div><Pill color={providerColor(t.provider)}>{t.provider || "—"}</Pill></div>
-            <div style={{ fontFamily:"var(--mono)", fontSize:12, color:"var(--text)" }}>₹{t.amount}</div>
+            <div style={{ fontFamily:"var(--mono)", fontSize:12, color:"var(--text)" }}>{formatFiat(t.amount, t.currency)}</div>
             <div style={{ fontFamily:"var(--mono)", fontSize:11, color:"var(--text2)" }}>{t.action}</div>
             <div style={{ fontFamily:"var(--mono)", fontSize:11, color:"var(--text2)", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
               <a href={t.explorer_url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} style={{ color:"var(--blue)", textDecoration:"none" }}>
@@ -158,7 +176,7 @@ function TxnsTab({ stats }) {
               {[
                 ["payment_id",  selected.payment_id],
                 ["canonical_id",selected.canonical_id],
-                ["amount",      `₹${selected.amount} ${selected.currency}`],
+                ["amount",      formatFiat(selected.amount, selected.currency)],
                 ["action",      selected.action],
                 ["provider",    selected.provider],
                 ["apc_version", selected.apc_version || "1"],
@@ -198,11 +216,12 @@ function TxnsTab({ stats }) {
 // ─────────────────────────────────────────────────────────────────────────────
 //  TAB 2 — Verification Explorer
 // ─────────────────────────────────────────────────────────────────────────────
-function ExplorerTab() {
+function ExplorerTab({ stats }) {
   const [txId,    setTxId]    = useState("");
   const [result,  setResult]  = useState(null);
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState("");
+  const explorerBase = (stats?.explorer_base || "https://lora.algokit.io/testnet").replace(/\/+$/, "");
 
   const verify = async () => {
     const input = txId.trim();
@@ -260,7 +279,9 @@ function ExplorerTab() {
             </div>
             <div>
               <div style={{ fontWeight:700, fontSize:14, color: result.valid ? "var(--accent)" : "var(--red)" }}>
-                {result.valid ? "Proof Valid — On-chain Verified" : "Proof Invalid"}
+                {result.valid
+                  ? (isJsonProof ? "Proof Valid — Verified Offline" : "Proof Valid — On-chain Verified")
+                  : "Proof Invalid"}
               </div>
               <div style={{ color:"var(--text2)", fontFamily:"var(--mono)", fontSize:11, marginTop:2 }}>
                 {result.valid ? `APC-${result.verified_apc_version || "1"} · Ed25519 signature verified` : result.reason}
@@ -275,7 +296,7 @@ function ExplorerTab() {
                 {[
                   ["payment_id",   proof.payment_id],
                   ["canonical_id", proof.canonical_id],
-                  ["amount",       `₹${proof.amount} ${proof.currency}`],
+                  ["amount",       formatFiat(proof.amount, proof.currency)],
                   ["action",       proof.action],
                   ["provider",     proof.provider || "—"],
                   ["apc_version",  proof.apc || "1"],
@@ -299,28 +320,28 @@ function ExplorerTab() {
                   </div>
                 ))}
                 {!isJsonProof && (
-  			<div style={{ marginTop:14 }}>
-    			<a
-      			href={`https://lora.algokit.io/testnet/transaction/${txId.trim()}`}
-      			target="_blank"
-      			rel="noreferrer"
-      			style={{
-        		display:"block",
-        		padding:"9px 0",
-        		background:"var(--accent-dim)",
-        		border:"1px solid var(--border)",
-        		borderRadius:"var(--r)",
-        		color:"var(--accent)",
-        		fontFamily:"var(--mono)",
-        		fontSize:12,
-        		textDecoration:"none",
-        		textAlign:"center"
-      			}}
-    			>
-      		  View on Lora ↗
-    		 </a>
-  		 </div>
-		)}
+                  <div style={{ marginTop:14 }}>
+                    <a
+                      href={`${explorerBase}/transaction/${encodeURIComponent(txId.trim())}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{
+                        display:"block",
+                        padding:"9px 0",
+                        background:"var(--accent-dim)",
+                        border:"1px solid var(--border)",
+                        borderRadius:"var(--r)",
+                        color:"var(--accent)",
+                        fontFamily:"var(--mono)",
+                        fontSize:12,
+                        textDecoration:"none",
+                        textAlign:"center"
+                      }}
+                    >
+                      View on Lora ↗
+                    </a>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -334,18 +355,27 @@ function ExplorerTab() {
 //  TAB 3 — Oracle
 // ─────────────────────────────────────────────────────────────────────────────
 function OracleTab({ stats }) {
-  const [addAddr, setAddAddr]   = useState("");
-  const [rmAddr,  setRmAddr]    = useState("");
-  const [working, setWorking]   = useState(false);
-  const [msg,     setMsg]       = useState(null);   // { type, text }
-  const ADMIN = import.meta.env.VITE_ADMIN_KEY || "";
+  const [addAddr,  setAddAddr]  = useState("");
+  const [rmAddr,   setRmAddr]   = useState("");
+  const [adminKey, setAdminKey] = useState("");
+  const [working,  setWorking]  = useState(false);
+  const [msg,      setMsg]      = useState(null);   // { type, text }
+
+  useEffect(() => {
+    return () => setAdminKey("");
+  }, []);
 
   const adminAction = async (endpoint, body) => {
+    const key = adminKey.trim();
+    if (!key) {
+      setMsg({ type:"err", text:"Enter the admin key before submitting." });
+      return;
+    }
     setWorking(true); setMsg(null);
     try {
       const res = await fetch(`${API}${endpoint}`, {
         method:"POST",
-        headers:{ "Content-Type":"application/json", "x-admin-key": ADMIN },
+        headers:{ "Content-Type":"application/json", "x-admin-key": key },
         body: JSON.stringify(body),
       }).then(r => r.json());
       setMsg({ type: res.success ? "ok" : "err", text: res.success ? `txId: ${res.txId?.slice(0,20)}…` : (res.error || "Failed") });
@@ -363,7 +393,7 @@ function OracleTab({ stats }) {
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
           {[
             ["Oracle Address", stats?.oracle_address || "—"],
-            ["Public Key (b64)", stats?.pubkey_base64?.slice(0,28) + "…" || "—"],
+            ["Public Key (b64)", stats?.pubkey_base64 ? `${stats.pubkey_base64.slice(0,28)}…` : "—"],
             ["Network", stats?.network || "testnet"],
             ["App ID", stats?.app_id ? `#${stats.app_id}` : "anchor mode"],
             ["Total Verified", stats?.total_verified?.toString() || "0"],
@@ -386,9 +416,23 @@ function OracleTab({ stats }) {
         <div style={{ color:"var(--text2)", fontFamily:"var(--mono)", fontSize:10, letterSpacing:"1px", marginBottom:6 }}>ORACLE ROTATION</div>
         <div style={{ color:"var(--text2)", fontSize:12, lineHeight:1.6, marginBottom:20 }}>
           Add or remove oracle signing keys without downtime. The contract accepts proofs from any registered oracle.
-          Requires <code style={{ color:"var(--accent)", fontFamily:"var(--mono)", fontSize:11, background:"var(--elevated)", padding:"1px 5px", borderRadius:4 }}>X-Admin-Key</code> header (set{" "}
-          <code style={{ color:"var(--accent)", fontFamily:"var(--mono)", fontSize:11, background:"var(--elevated)", padding:"1px 5px", borderRadius:4 }}>VITE_ADMIN_KEY</code> in{" "}
-          <code style={{ color:"var(--text2)", fontFamily:"var(--mono)", fontSize:11 }}>.env</code>).
+          Requires an <code style={{ color:"var(--accent)", fontFamily:"var(--mono)", fontSize:11, background:"var(--elevated)", padding:"1px 5px", borderRadius:4 }}>X-Admin-Key</code> header entered at runtime below — kept only in memory and cleared when you leave this tab.
+        </div>
+
+        <div style={{ marginBottom:16 }}>
+          <label htmlFor="oracle-admin-key" style={{ display:"block", color:"var(--text2)", fontFamily:"var(--mono)", fontSize:10, letterSpacing:"1px", marginBottom:6 }}>
+            ADMIN KEY (MEMORY ONLY)
+          </label>
+          <input
+            id="oracle-admin-key"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={adminKey}
+            onChange={e => setAdminKey(e.target.value)}
+            placeholder="Enter admin key for this session…"
+            style={{ width:"100%", padding:"10px 14px", background:"var(--elevated)", border:"1px solid var(--border)", borderRadius:"var(--r)", color:"var(--text)", fontFamily:"var(--mono)", fontSize:12, outline:"none" }}
+          />
         </div>
 
         {msg && (
@@ -401,16 +445,16 @@ function OracleTab({ stats }) {
           <div style={{ display:"flex", gap:10 }}>
             <input value={addAddr} onChange={e => setAddAddr(e.target.value)} placeholder="Algorand address to add…"
               style={{ flex:1, padding:"10px 14px", background:"var(--elevated)", border:"1px solid var(--border)", borderRadius:"var(--r)", color:"var(--text)", fontFamily:"var(--mono)", fontSize:12, outline:"none" }} />
-            <button onClick={() => addAddr && adminAction("/admin/oracle/add", { address: addAddr })} disabled={working || !addAddr}
-              style={{ padding:"10px 20px", background:"var(--accent)", color:"#040810", border:"none", borderRadius:"var(--r)", fontFamily:"var(--sans)", fontWeight:700, fontSize:13, cursor:"pointer", opacity: working ? .6 : 1, whiteSpace:"nowrap" }}>
+            <button onClick={() => addAddr && adminAction("/admin/oracle/add", { address: addAddr })} disabled={working || !addAddr || !adminKey.trim()}
+              style={{ padding:"10px 20px", background:"var(--accent)", color:"#040810", border:"none", borderRadius:"var(--r)", fontFamily:"var(--sans)", fontWeight:700, fontSize:13, cursor:"pointer", opacity: (working || !addAddr || !adminKey.trim()) ? .6 : 1, whiteSpace:"nowrap" }}>
               Add Oracle
             </button>
           </div>
           <div style={{ display:"flex", gap:10 }}>
             <input value={rmAddr} onChange={e => setRmAddr(e.target.value)} placeholder="Algorand address to remove…"
               style={{ flex:1, padding:"10px 14px", background:"var(--elevated)", border:"1px solid var(--border)", borderRadius:"var(--r)", color:"var(--text)", fontFamily:"var(--mono)", fontSize:12, outline:"none" }} />
-            <button onClick={() => rmAddr && adminAction("/admin/oracle/remove", { address: rmAddr })} disabled={working || !rmAddr}
-              style={{ padding:"10px 20px", background:"transparent", color:"var(--red)", border:"1px solid rgba(248,113,113,.3)", borderRadius:"var(--r)", fontFamily:"var(--sans)", fontWeight:700, fontSize:13, cursor:"pointer", opacity: working ? .6 : 1, whiteSpace:"nowrap" }}>
+            <button onClick={() => rmAddr && adminAction("/admin/oracle/remove", { address: rmAddr })} disabled={working || !rmAddr || !adminKey.trim()}
+              style={{ padding:"10px 20px", background:"transparent", color:"var(--red)", border:"1px solid rgba(248,113,113,.3)", borderRadius:"var(--r)", fontFamily:"var(--sans)", fontWeight:700, fontSize:13, cursor:"pointer", opacity: (working || !rmAddr || !adminKey.trim()) ? .6 : 1, whiteSpace:"nowrap" }}>
               Remove Oracle
             </button>
           </div>
@@ -514,8 +558,8 @@ function LogsTab() {
 //  TAB 5 — SDK Setup
 // ─────────────────────────────────────────────────────────────────────────────
 const SDK_SNIPPETS = {
-  node: `// npm install @algopay/oracle-sdk
-const { AlgoPayClient } = require("@algopay/oracle-sdk");
+  node: `// npm install @algopayoracle/oracle-sdk
+const { AlgoPayClient } = require("@algopayoracle/oracle-sdk");
 
 const client = new AlgoPayClient({
   mnemonic: process.env.ORACLE_MNEMONIC,
@@ -536,7 +580,7 @@ console.log(result.txId);         // confirmed Algorand txn
 console.log(result.apc1);         // APC-1 credential
 console.log(result.explorerUrl);  // Lora link`,
 
-  razorpay: `const { RazorpayAdapter, AlgoPayClient, createOrderStore } = require("@algopay/oracle-sdk");
+  razorpay: `const { RazorpayAdapter, AlgoPayClient, createOrderStore } = require("@algopayoracle/oracle-sdk");
 
 const orderStore = createOrderStore();
 const adapter    = new RazorpayAdapter({
@@ -590,7 +634,7 @@ function SDKTab() {
         <div style={{ color:"var(--text2)", fontFamily:"var(--mono)", fontSize:10, letterSpacing:"1px", marginBottom:14 }}>INSTALL</div>
         <div style={{ display:"flex", alignItems:"center", gap:16, background:"var(--elevated)", border:"1px solid var(--border)", borderRadius:"var(--r)", padding:"13px 18px", fontFamily:"var(--mono)", fontSize:14 }}>
           <span style={{ color:"var(--accent)" }}>$</span>
-          <span style={{ color:"var(--text)" }}>npm install @algopay/oracle-sdk</span>
+          <span style={{ color:"var(--text)" }}>npm install @algopayoracle/oracle-sdk</span>
         </div>
         <div style={{ marginTop:12, display:"flex", gap:10, flexWrap:"wrap" }}>
           {[["Node ≥18","✓"],["TypeScript","✓"],["CommonJS","✓"],["Zero gas for users","✓"],["MIT License","✓"]].map(([l,v])=>(
@@ -663,6 +707,22 @@ export default function DashboardPage() {
   return (
     <div style={{ paddingTop:56, minHeight:"100vh" }}>
 
+      {/* Mobile tab bar (hidden on desktop, shown below 800px via global.css) */}
+      <nav className="dash-mobile-tabs" aria-label="Dashboard sections">
+        {TABS.map(t => (
+          <button key={t.id} onClick={() => setTab(t.id)} style={{
+            padding:"7px 12px",
+            background: tab===t.id ? "var(--accent-dim)" : "transparent",
+            color:      tab===t.id ? "var(--accent)" : "var(--text2)",
+            border:     "1px solid " + (tab===t.id ? "var(--border)" : "var(--border2)"),
+            borderRadius:"var(--r)", fontFamily:"var(--mono)", fontSize:11,
+            cursor:"pointer", whiteSpace:"nowrap", flexShrink:0, transition:"all .15s",
+          }}>
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
       {/* Sidebar + content layout */}
       <div className="dash-grid" style={{ display:"grid", gridTemplateColumns:"200px 1fr", minHeight:"calc(100vh - 56px)" }}>
 
@@ -714,7 +774,7 @@ export default function DashboardPage() {
         {/* Main content */}
         <div style={{ padding:28, overflowY:"auto" }}>
           {tab === "txns"     && <TxnsTab stats={stats} />}
-          {tab === "explorer" && <ExplorerTab />}
+          {tab === "explorer" && <ExplorerTab stats={stats} />}
           {tab === "oracle"   && <OracleTab stats={stats} />}
           {tab === "logs"     && <LogsTab />}
           {tab === "sdk"      && <SDKTab />}

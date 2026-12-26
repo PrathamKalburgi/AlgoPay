@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 const delay = ms => new Promise(r => setTimeout(r, ms));
+const makeDemoId = () => `demo_${Date.now().toString().slice(-6)}`;
 
 function useSession(key, init) {
   const [val, setVal] = useState(() => {
@@ -39,7 +40,7 @@ const PIPE = [
 
 // ── APC-1 JSON reveal with syntax highlighting (V1) ───────────────────────────
 function APC1Reveal({ proof }) {
-  const [chars, setChars] = useState(0);
+  const [reveal, setReveal] = useState({ json: "", chars: 0 });
   const json = JSON.stringify({
     apc:          proof?.apc || "1",
     canonical_id: proof?.canonical_id || "razorpay:pay_...",
@@ -51,14 +52,14 @@ function APC1Reveal({ proof }) {
     oracle:       (proof?.oracle_address || "").slice(0,12) + "...",
     signature:    (proof?.signature || "").slice(0,20) + "...",
   }, null, 2);
+  const chars = reveal.json === json ? reveal.chars : 0;
 
   useEffect(() => {
-    setChars(0);
     let i = 0;
     const id = setInterval(() => {
       i += 4;
-      if (i >= json.length) { setChars(json.length); clearInterval(id); }
-      else setChars(i);
+      if (i >= json.length) { setReveal({ json, chars: json.length }); clearInterval(id); }
+      else setReveal({ json, chars: i });
     }, 12);
     return () => clearInterval(id);
   }, [json]);
@@ -168,7 +169,7 @@ function PipeStep({ step, done, active }) {
 }
 
 // ── InfraPane (V1 structure + V2 pipeline) ────────────────────────────────────
-function InfraPane({ logs, status, proof, txId, explorerUrl, activeStep, doneSteps }) {
+function InfraPane({ logs, status, proof, explorerUrl, activeStep, doneSteps }) {
   const logRef = useRef(null);
   useEffect(() => { if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight; }, [logs]);
 
@@ -279,23 +280,31 @@ export default function DemoPage() {
   const [error,      setError]      = useSession("demo_error", null);
   const [activeStep, setActiveStep] = useSession("demo_activeStep", null);
   const [doneSteps,  setDoneSteps]  = useSession("demo_doneSteps", []);
+  const [network,    setNetwork]    = useState("TestNet");
+
+  useEffect(() => {
+    fetch(`${API}/dashboard/stats`)
+      .then(r => r.json())
+      .then(d => { if (d?.network) setNetwork(d.network); })
+      .catch(() => {});
+  }, []);
 
   const selectedAction = ACTIONS.find(a => a.id === action);
 
   const ts = () => new Date().toLocaleTimeString("en-IN", { hour12:false, hour:"2-digit", minute:"2-digit", second:"2-digit" });
   const addLog = useCallback((m, c="oracle", l="info") =>
-    setLogs(p => [...p, { m, c, l, ts: ts() }]), []);
+    setLogs(p => [...p, { m, c, l, ts: ts() }]), [setLogs]);
 
   const advance = useCallback((id) => {
     setActiveStep(id);
     const idx = PIPE.findIndex(s => s.id === id);
     setDoneSteps(PIPE.slice(0, idx).map(s => s.id));
-  }, []);
+  }, [setActiveStep, setDoneSteps]);
 
   const markDone = useCallback((id) => {
     setDoneSteps(p => [...p, id]);
     setActiveStep(null);
-  }, []);
+  }, [setActiveStep, setDoneSteps]);
 
   const reset = () => {
     setScreen("idle"); setLogs([]); setProof(null);
@@ -316,7 +325,7 @@ export default function DemoPage() {
   const runFlow = async (razorpayFields = {}, orderId = null) => {
     setScreen("running");
 
-    const pid = razorpayFields.razorpay_payment_id || `demo_${Date.now().toString().slice(-6)}`;
+    const pid = razorpayFields.razorpay_payment_id || makeDemoId();
 
     // Step 1: Webhook
     advance("webhook");
@@ -359,8 +368,9 @@ export default function DemoPage() {
     }
 
     if (!result.success) {
-      addLog(result.message || "Verification failed", "chain", "error");
-      setError(result.message);
+      const errMsg = result.error || result.message || "Verification failed";
+      addLog(errMsg, "chain", "error");
+      setError(errMsg);
       setScreen("idle"); return;
     }
 
@@ -461,12 +471,12 @@ export default function DemoPage() {
 
         <div style={{ display:"flex", alignItems:"center", gap:7, fontFamily:"var(--mono)", fontSize:11, color:"var(--text2)" }}>
           <div style={{ width:6, height:6, borderRadius:"50%", background:"var(--accent)", animation:"pulse 2s infinite" }} />
-          AlgoNode TestNet
+          {network}
         </div>
       </div>
 
       {/* Split screen */}
-      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", minHeight:"calc(100vh - 104px)" }}>
+      <div className="demo-split" style={{ display:"grid", gridTemplateColumns:"1fr 1fr", minHeight:"calc(100vh - 104px)" }}>
 
         {/* ── LEFT: Consumer pane (V1 structure) ── */}
         <div style={{ borderRight:"1px solid var(--border)", display:"flex", flexDirection:"column" }}>
@@ -566,7 +576,6 @@ export default function DemoPage() {
           logs={logs}
           status={screen}
           proof={proof}
-          txId={txId}
           explorerUrl={explorerUrl}
           activeStep={activeStep}
           doneSteps={doneSteps}

@@ -1,15 +1,14 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import './styles/global.css';
 import App from './App.jsx';
 
 
 /**
  * AlgoPay Oracle Frontend Entry Point
- * * We use BrowserRouter to wrap the application, allowing for a seamless
- * transition between the Landing Page, Demo, and Dashboard.
- * * Note for 7200 RPM HDD Users: Vite's HMR (Hot Module Replacement) is 
- * extremely efficient. If you experience stutters during development, 
- * ensure your 'node_modules' are excluded from Windows Defender scans.
+ *
+ * Routing between the Landing Page, Demo, and Dashboard uses lightweight
+ * hash-based navigation (window.location.hash and hashchange in App.jsx).
  */
 
 const rootElement = document.getElementById('root');

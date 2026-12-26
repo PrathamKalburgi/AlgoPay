@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, Fragment } from "react";
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 // ── Build-vs-AlgoPay toggle ──────────────────────────────────────────────────
@@ -9,7 +9,7 @@ const DIY = [
   { week:"Week 4", items:["Build monitoring dashboard","Write SDK + documentation","Onboarding + team handoff"] },
 ];
 const SDK_LINES = [
-  { t:"npm install @algopay/oracle-sdk", c:"var(--text2)" },
+  { t:"npm install @algopayoracle/oracle-sdk", c:"var(--text2)" },
   { t:"", c:"" },
   { t:`const client = new AlgoPayClient({`, c:"var(--text)" },
   { t:`  mnemonic: process.env.ORACLE_MNEMONIC,`, c:"var(--text2)" },
@@ -91,8 +91,8 @@ function ArchFlow() {
   return (
     <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:0, overflowX:"auto", padding:"8px 0" }}>
       {nodes.map((n,i)=>(
-        <>
-          <div key={i} style={{ flexShrink:0, textAlign:"center", padding:"0 8px" }}>
+        <Fragment key={n.label}>
+          <div style={{ flexShrink:0, textAlign:"center", padding:"0 8px" }}>
             <div style={{
               width:64, height:64, borderRadius:"50%", margin:"0 auto 10px",
               background:`rgba(${n.color==="var(--accent)"?"0,229,160":n.color==="var(--blue)"?"56,189,248":"251,191,36"},.08)`,
@@ -104,7 +104,7 @@ function ArchFlow() {
             <div style={{ color:"var(--text2)", fontFamily:"var(--mono)", fontSize:10 }}>{n.sub}</div>
           </div>
           {i < nodes.length-1 && (
-            <div key={`arr-${i}`} style={{ flexShrink:0, padding:"0 4px", paddingBottom:28 }}>
+            <div style={{ flexShrink:0, padding:"0 4px", paddingBottom:28 }}>
               <svg width="48" height="24" viewBox="0 0 48 24">
                 <line x1="0" y1="12" x2="36" y2="12" stroke="var(--border)" strokeWidth="1" strokeDasharray="4 3"/>
                 <path d="M36 8L44 12L36 16" fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinecap="round"/>
@@ -115,7 +115,7 @@ function ArchFlow() {
               </svg>
             </div>
           )}
-        </>
+        </Fragment>
       ))}
     </div>
   );
@@ -126,7 +126,7 @@ const FEATURES = [
   { icon:"🌐", color:"var(--blue)",   title:"Provider Agnostic",      body:"Razorpay, Stripe, PayU, PhonePe, or any custom gateway. One interface, all payment rails." },
   { icon:"🔐", color:"var(--accent)", title:"Replay-Proof On-Chain",  body:"canonical_id = provider:payment_id stored in Algorand box storage. Mathematically impossible to replay." },
   { icon:"⬡",  color:"var(--accent)", title:"Smart Contract Verified",body:"ed25519verify_bare on every call. No valid oracle signature = contract aborts. Zero trust in backend." },
-  { icon:"📦", color:"var(--purple)", title:"TypeScript SDK",          body:"npm install @algopay/oracle-sdk. Full typings, typed errors, Razorpay + Stripe adapters included." },
+  { icon:"📦", color:"var(--purple)", title:"TypeScript SDK",          body:"npm install @algopayoracle/oracle-sdk. Full typings, typed errors, Razorpay + Stripe adapters included." },
   { icon:"🔑", color:"var(--amber)",  title:"Oracle Rotation",         body:"Register multiple oracle keys, rotate without downtime. No single point of failure." },
   { icon:"✦",  color:"var(--accent)", title:"APC-1 Credentials",      body:"Portable standardized proof format. Self-contained, cross-application, forward-versioned." },
 ];
