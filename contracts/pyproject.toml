@@ -1,0 +1,25 @@
+[project]
+name = "algopay-oracle-contracts"
+version = "2.0.0"
+description = "AlgoPay Oracle v2.0 smart contracts (Algorand Python / PuyaPy, AVM v12+)"
+requires-python = ">=3.12"
+dependencies = [
+    "algorand-python>=4.0.0,<5",
+    "puyapy>=5.10.0,<6",
+    "algokit-utils>=4.2.3,<5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.0",
+    "algorand-python-testing>=1.1.0",
+    "pynacl>=1.6",
+    "cryptography>=44",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "localnet: requires running AlgoKit LocalNet / Docker",
+]
