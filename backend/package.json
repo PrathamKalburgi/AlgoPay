@@ -1,6 +1,6 @@
 {
   "name": "algopay-oracle-backend",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "description": "AlgoPay payment evidence, reconciliation, and safe recovery backend server and workers",
   "main": "./dist/server.js",

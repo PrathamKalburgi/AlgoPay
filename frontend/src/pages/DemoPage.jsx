@@ -1450,7 +1450,7 @@ export default function DemoPage() {
                     Unlocked Agentic Report Artifact
                   </div>
                   <div style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: 4 }}>
-                    AlgoPay v2.0 Payment-to-Fulfillment Brief
+                    AlgoPay v2.1 Payment-to-Fulfillment Brief
                   </div>
                   <p style={{ fontSize: "0.82rem", color: "var(--ink-muted-light)", lineHeight: 1.55 }}>
                     Canonical digest bound to <code>{shortHash(caseMeta?.payment_terms_fingerprint, 14)}</code>.

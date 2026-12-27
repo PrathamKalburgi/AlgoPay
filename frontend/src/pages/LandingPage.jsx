@@ -396,7 +396,7 @@ function BuildToggle() {
                 oracle.ts
               </span>
               <span style={{ fontFamily: "var(--mono)", fontSize: "0.72rem", color: "var(--ink-muted-dark)" }}>
-                @algopayoracle/oracle-sdk v2.0
+                @algopayoracle/oracle-sdk v2.1
               </span>
             </div>
             <CopyButton text={SDK_SNIPPET} label="Copy snippet" />
@@ -784,7 +784,7 @@ export default function LandingPage({ onHeaderThemeChange }) {
             <div className="col-span-5">
               <p className="body-lead">
                 Compare building 3-axis recovery state machines, hash-chained receipts, and outbox
-                reconcilers from scratch against dropping in AlgoPay v2.0.
+                reconcilers from scratch against dropping in AlgoPay v2.1.
               </p>
             </div>
           </div>
@@ -960,7 +960,7 @@ export default function LandingPage({ onHeaderThemeChange }) {
                     marginBottom: 20,
                   }}
                 >
-                  ALGOPAY v2.0 · 3-AXIS EVIDENCE
+                  ALGOPAY v2.1 · 3-AXIS EVIDENCE
                 </div>
                 {[
                   "PaymentState, FulfillmentState & AttestationState persisted separately",

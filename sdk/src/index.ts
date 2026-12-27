@@ -1,5 +1,5 @@
 /**
- * @algopayoracle/oracle-sdk v2.0
+ * @algopayoracle/oracle-sdk v2.1
  *
  * Full Node/server SDK entrypoint. Browser-only verifiers should import
  * `@algopayoracle/oracle-sdk/verify` for zero Node built-ins and zero algosdk overhead.

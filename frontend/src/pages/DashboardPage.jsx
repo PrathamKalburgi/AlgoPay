@@ -1216,7 +1216,7 @@ function LogsTab() {
           {visible.length === 0 && (
             <div style={{ color: "var(--ink-muted-dark)", padding: "20px 0" }}>
               Enter your private adminApp stream URL and short-lived session token above, then click
-              Connect. Public unauthenticated /events is disabled in v2.0.
+              Connect. Public unauthenticated /events is disabled in v2.1.
             </div>
           )}
           {visible.map((l, i) => (
@@ -1258,7 +1258,7 @@ function LogsTab() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  TAB 4 — SDK Setup (v2.0 / APC-2)
+//  TAB 4 — SDK Setup (v2.1 / StatusReceipt + APC-2)
 // ─────────────────────────────────────────────────────────────────────────────
 const SDK_SNIPPETS = {
   evidence: `// Signed off-chain lifecycle receipts (AlgoPay:StatusReceipt:v1:)

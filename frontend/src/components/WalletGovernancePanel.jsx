@@ -915,7 +915,7 @@ export default function WalletGovernancePanel({ stats }) {
               lineHeight: 1.5,
             }}
           >
-            ⚠ Mask {parsedSchemeMask} sets deferred BLS12-381 bit (0x04). BLS is excluded from active v2.0 policy masks — recommended mask is 10 (0x02 Falcon-1024 | 0x08 Hybrid).
+            ⚠ Mask {parsedSchemeMask} sets deferred BLS12-381 bit (0x04). BLS is excluded from active v2.1 policy masks — recommended mask is 10 (0x02 Falcon-1024 | 0x08 Hybrid).
           </div>
         )}
 

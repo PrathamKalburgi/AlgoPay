@@ -2,7 +2,7 @@
 
 AlgoPay v2.1 is built around a simple problem: **payment APIs tell you when a payment starts, not always what happened afterward.**
 
-This document explains why AlgoPay shifted from an always-on-chain payment oracle (v1.1 and v2.0) to an **off-chain-first evidence and recovery system** (v2.1) with optional Algorand anchoring.
+This document explains how AlgoPay combines **Algorand-backed terminal finality** (`AlgoPayOracleV2` + Falcon-1024) with **signed off-chain lifecycle receipts** (`AlgoPay:StatusReceipt:v1:`) for safe recovery and complete evidence trails.
 
 For setup, SDK usage, and live links, see the main [README](../README.md).
 
@@ -27,7 +27,7 @@ Without a clear, tamper-evident trail connecting **payment**, **delivery**, and 
 |---|---|---|
 | **v1.1** | Initial fiat-to-Algorand oracle (`APC-1`, Ed25519) | Required putting every payment proof on Algorand. Limited to Ed25519 keys, un-delimited signing buffers without `genesis_hash` binding, fixed-size box keys, unrotatable creator admin custody, and currency-blind minimum amounts. |
 | **v2.0** | Hardened, post-quantum on-chain oracle (`APC-2`, `AlgoPayOracleV2`) | Fixed the v1.1 bugs and introduced length-prefixed, `genesis_hash`-bound `APC-2` credentials with Falcon-1024 as the default scheme (`scheme_id = 2`), Hybrid Ed25519+Falcon-1024 (`scheme_id = 4`), ARC-28 `PaymentVerifiedV2` log verification (instead of `txn.note`), direct wallet governance (zero server admin keys), a decoupled Ed25519 hot fee-payer, per-currency policy boxes, reclaimable replay-lock MBR, and BullMQ + Postgres deduplication. |
-| **v2.1** *(current)* | Off-chain-first evidence & safe recovery (`StatusReceipt` + optional anchoring) | Kept everything from v2.0's `AlgoPayOracleV2` and `APC-2` layers, and added a complete off-chain lifecycle trail (`evidence_events`, hash-chained `status_receipts`, transactional outbox, read-only reconciliation workers, and `EvidenceBundle` exports). Algorand anchoring is now **off by default** (`ALGOPAY_ANCHOR_ENABLED=false`) and only runs for finished, settled payments when you turn it on. |
+| **v2.1** *(current)* | Algorand-backed attestation & safe recovery (`StatusReceipt` + Falcon-1024 finality) | Keeps everything from v2.0's `AlgoPayOracleV2` and `APC-2` layers, and adds a complete lifecycle evidence trail (`evidence_events`, hash-chained `status_receipts`, transactional outbox, read-only reconciliation workers, and `EvidenceBundle` exports). Algorand anchoring is **on by default whenever `ALGO_APP_ID` is set** (`ALGOPAY_ANCHOR_ENABLED=false` is an explicit dev/sandbox override). |
 
 ---
 

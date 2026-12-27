@@ -186,7 +186,7 @@ export default function Navbar({ page, network, headerTheme = "light" }) {
                   marginBottom: 8,
                 }}
               >
-                Evidence &amp; Oracle SDK v2.0
+                Evidence &amp; Attestation SDK v2.1
               </div>
               <button
                 type="button"
