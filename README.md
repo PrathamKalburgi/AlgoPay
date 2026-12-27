@@ -10,7 +10,7 @@ Use AlgoPay alongside your existing payment provider or x402 facilitator. No blo
 
 **AlgoPay does not process payments or replace facilitators. It makes the evidence around payment and fulfillment independently verifiable.**
 
-[Try the Live Demo](https://algopay-oracle.vercel.app/#/demo) · [Open the Dashboard](https://algopay-oracle.vercel.app/#/dashboard) · [Live App](https://algopay-oracle.vercel.app) · [API Health](https://algopay-oracle.onrender.com/health/ready) · [SDK Download](https://github.com/PrathamKalburgi/AlgoPay-Oracle/releases/tag/v2.1)
+[Try the Live Demo](https://algopay-oracle.vercel.app/#/demo) · [Open the Dashboard](https://algopay-oracle.vercel.app/#/dashboard) · [Live App](https://algopay-oracle.vercel.app) · [API Health](https://algopay-oracle.onrender.com/health/ready) · [SDK Download](https://github.com/PrathamKalburgi/AlgoPay/releases/tag/v2.1)
 
 ---
 
@@ -83,7 +83,7 @@ Paste a full exported `EvidenceBundle` JSON, a standalone `StatusReceipt`, an `A
 ### Install the SDK
 
 ```bash
-npm install https://github.com/PrathamKalburgi/AlgoPay-Oracle/releases/download/v2.1/algopayoracle-oracle-sdk-2.1.0.tgz
+npm install https://github.com/PrathamKalburgi/AlgoPay/releases/download/v2.1/algopayoracle-oracle-sdk-2.1.0.tgz
 ```
 
 ### Sign & Verify a Receipt Off-Chain (Zero Wallet Needed)

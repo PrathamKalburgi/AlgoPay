@@ -43,9 +43,9 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/PrathamKalburgi/AlgoPay-Oracle.git"
+    "url": "git+https://github.com/PrathamKalburgi/AlgoPay.git"
   },
-  "homepage": "https://github.com/PrathamKalburgi/AlgoPay-Oracle#readme",
+  "homepage": "https://github.com/PrathamKalburgi/AlgoPay#readme",
   "dependencies": {
     "@algorandfoundation/algokit-utils": "^9.2.3",
     "@noble/curves": "^2.5.2",
