@@ -299,7 +299,7 @@ function ReceiptTimeline({ receipts, digests, brokenAt }) {
 
 export default function DemoPage() {
   const [scenarioId, setScenarioId] = useState(readInitialScenario);
-  const [anchoringEnabled, setAnchoringEnabled] = useState(false);
+  const [anchoringEnabled, setAnchoringEnabled] = useState(true);
 
   // phase: idle | running | awaiting_retry | awaiting_remedy | completed | remedied
   const [phase, setPhase] = useState("idle");
@@ -311,7 +311,7 @@ export default function DemoPage() {
   const [axes, setAxes] = useState({
     payment_state: "PREPARED",
     fulfillment_state: "NOT_STARTED",
-    attestation_state: "SKIPPED_OFFCHAIN_ONLY",
+    attestation_state: "NOT_REQUESTED",
   });
   const [chargeCount, setChargeCount] = useState(0);
   const [retryCount, setRetryCount] = useState(0);
@@ -1110,7 +1110,7 @@ export default function DemoPage() {
           </div>
         </div>
 
-        {/* Optional Algorand Anchoring Toggle + Provenance Strip */}
+        {/* Algorand Finality Anchor + Dev/Sandbox Override Strip */}
         <div
           className="studio-card"
           style={{
@@ -1135,13 +1135,14 @@ export default function DemoPage() {
           >
             <input
               type="checkbox"
-              checked={anchoringEnabled}
+              checked={!anchoringEnabled}
               disabled={phase === "running"}
               onChange={handleToggleAnchor}
               style={{ width: 16, height: 16, accentColor: "var(--blue)" }}
             />
             <span>
-              Algorand Finality Anchor (<strong>#{OPTIONAL_ANCHOR_APP_ID}</strong>) — off by default in browser sandbox
+              Dev / sandbox override: skip Algorand anchor (default anchors terminal proof on{" "}
+              <strong>#{OPTIONAL_ANCHOR_APP_ID}</strong>)
             </span>
           </label>
 
@@ -1154,7 +1155,7 @@ export default function DemoPage() {
                 borderColor: anchoringEnabled ? "var(--info-border)" : "var(--border-light-strong)",
               }}
             >
-              {anchoringEnabled ? `Anchor Opt-In (#${OPTIONAL_ANCHOR_APP_ID})` : "SKIPPED_OFFCHAIN_ONLY"}
+              {anchoringEnabled ? `Algorand Anchor (#${OPTIONAL_ANCHOR_APP_ID})` : "SKIPPED_OFFCHAIN_ONLY"}
             </span>
             {provenance && (
               <span
