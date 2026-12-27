@@ -8,11 +8,16 @@ const { Pool } = pg;
 export type PgPool = pg.Pool;
 
 export function createPgPool(databaseUrl: string): PgPool {
+  const isSupabase = /\.supabase\.(co|com)\b/i.test(databaseUrl);
+  const needsSsl =
+    isSupabase || /[?&]sslmode=(require|verify-full|verify-ca)\b/i.test(databaseUrl);
   return new Pool({
     connectionString: databaseUrl,
-    max: 15,
+    ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+    // Keep pool compact for Supabase Free Session Pooler (default pool_size=15).
+    max: isSupabase ? 5 : 15,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 5_000,
+    connectionTimeoutMillis: 10_000,
   });
 }
 
