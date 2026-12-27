@@ -3,45 +3,45 @@
 
 // algopy.arc4.ARC4Contract.approval_program() -> uint64:
 main:
-    intcblock 0 1 32 2 1793
-    bytecblock 0x151f7c75 "active_oracle_count" "oracle_count" "paused" "pending_admin" 0x6f3a "total_verified" "immutable" 0x00 "admin_address" 0x723a 0x703a 0x0016 0x068101
-    // contracts/v2/AlgoPayOracleV2.py:123
+    intcblock 0 1 32 3 128 1793
+    bytecblock 0x151f7c75 "active_oracle_count" "paused" "oracle_count" "active_bls_count" 0x6f3a "total_verified" "bls_occupied_mask" 0x00 "immutable" "quorum_threshold" "pending_admin" 0x723a "admin_address" 0x0016 0x068101 0x1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab 0x703a 0x0068 0x0e78889e 0x151f7c7580
+    // v2/AlgoPayOracleV2.py:130
     // class AlgoPayOracleV2(ARC4Contract):
     pushbytess 0xb53e2593 0x33b3499e // method "update_application()void", method "delete_application()void"
     txna ApplicationArgs 0
     match main_update_application_route@4 main_delete_application_route@5
 
 main_switch_case_next@6:
-    // contracts/v2/AlgoPayOracleV2.py:123
+    // v2/AlgoPayOracleV2.py:130
     // class AlgoPayOracleV2(ARC4Contract):
     txn OnCompletion
     !
     assert
     txn ApplicationID
-    bz main_create_NoOp@30
-    pushbytess 0xc50d6333 0x969a0da3 0xa8796cb9 0xec0850fd 0x2a381887 0xd130626e 0xbfbf8fd4 0xe3fff22b 0xe9069e57 0xd03e83fc 0xac392314 0x69ae6250 0x3676c858 0x75f825fd 0xbdf449ac 0xd5739b34 0x73de5d5c 0x7087937a 0xf2eb2936 0xce4ebd59 0xb95aa2bd // method "propose_admin(address)void", method "accept_admin()void", method "cancel_admin_transfer()void", method "set_paused(bool)void", method "lock_immutable()void", method "add_oracle(uint8,byte[])byte[32]", method "revoke_oracle(byte[32])void", method "delete_revoked_oracle(byte[32])void", method "is_oracle_active(byte[32])bool", method "set_policy(byte[3],string,(uint64,uint64,uint64,uint64,uint8,uint64,bool))void", method "get_policy(byte[3],string)(uint64,uint64,uint64,uint64,uint8,uint64,bool)", method "get_oracle_mbr(uint8)uint64", method "get_policy_mbr()uint64", method "get_lock_mbr()uint64", method "withdraw_excess_mbr(address,uint64)void", method "verify_payment(string,string,byte[3],uint64,uint64,uint64,byte[32],byte[32],byte[])bool", method "prune_expired_locks(byte[32][])uint64", method "check_payment(byte[32])bool", method "get_stats()uint64", method "get_oracle_count()uint64", method "get_active_oracle_count()uint64"
+    bz main_create_NoOp@37
+    pushbytess 0xc50d6333 0x969a0da3 0xa8796cb9 0xec0850fd 0x2a381887 0xd130626e 0x012be247 0x9b190660 0xbfbf8fd4 0xe3fff22b 0xe9069e57 0xd03e83fc 0xac392314 0x69ae6250 0x3676c858 0x75f825fd 0xbdf449ac 0xd5739b34 0xba661228 0x73de5d5c 0x7087937a 0xf2eb2936 0xce4ebd59 0xb95aa2bd 0x01b19a5c 0x7ccc41d1 0x194d06fd 0x353ec3f2 // method "propose_admin(address)void", method "accept_admin()void", method "cancel_admin_transfer()void", method "set_paused(bool)void", method "lock_immutable()void", method "add_oracle(uint8,byte[])byte[32]", method "set_quorum_threshold(uint64)void", method "add_bls_oracle(byte[96],uint16,byte[48])byte[32]", method "revoke_oracle(byte[32])void", method "delete_revoked_oracle(byte[32])void", method "is_oracle_active(byte[32])bool", method "set_policy(byte[3],string,(uint64,uint64,uint64,uint64,uint8,uint64,bool))void", method "get_policy(byte[3],string)(uint64,uint64,uint64,uint64,uint8,uint64,bool)", method "get_oracle_mbr(uint8)uint64", method "get_policy_mbr()uint64", method "get_lock_mbr()uint64", method "withdraw_excess_mbr(address,uint64)void", method "verify_payment(string,string,byte[3],uint64,uint64,uint64,byte[32],byte[32],byte[])bool", method "verify_quorum_payment(string,string,byte[3],uint64,uint64,uint64,byte[32],uint64,byte[48],byte[32][])bool", method "prune_expired_locks(byte[32][])uint64", method "check_payment(byte[32])bool", method "get_stats()uint64", method "get_oracle_count()uint64", method "get_active_oracle_count()uint64", method "is_paused()bool", method "is_immutable()bool", method "get_quorum_threshold()uint64", method "get_active_bls_count()uint64"
     txna ApplicationArgs 0
-    match propose_admin accept_admin cancel_admin_transfer set_paused lock_immutable add_oracle revoke_oracle delete_revoked_oracle is_oracle_active set_policy get_policy get_oracle_mbr main_get_policy_mbr_route@20 main_get_lock_mbr_route@21 withdraw_excess_mbr verify_payment prune_expired_locks check_payment get_stats get_oracle_count get_active_oracle_count
+    match propose_admin accept_admin cancel_admin_transfer set_paused lock_immutable add_oracle set_quorum_threshold add_bls_oracle revoke_oracle delete_revoked_oracle is_oracle_active set_policy get_policy get_oracle_mbr main_get_policy_mbr_route@22 main_get_lock_mbr_route@23 withdraw_excess_mbr verify_payment verify_quorum_payment prune_expired_locks check_payment get_stats get_oracle_count get_active_oracle_count is_paused is_immutable get_quorum_threshold get_active_bls_count
     err
 
-main_get_lock_mbr_route@21:
-    // contracts/v2/AlgoPayOracleV2.py:308
+main_get_lock_mbr_route@23:
+    // v2/AlgoPayOracleV2.py:428
     // @arc4.abimethod(readonly=True)
     pushbytes 0x151f7c750000000000004b64
     log
     intc_1 // 1
     return
 
-main_get_policy_mbr_route@20:
-    // contracts/v2/AlgoPayOracleV2.py:304
+main_get_policy_mbr_route@22:
+    // v2/AlgoPayOracleV2.py:424
     // @arc4.abimethod(readonly=True)
     pushbytes 0x151f7c750000000000008534
     log
     intc_1 // 1
     return
 
-main_create_NoOp@30:
-    // contracts/v2/AlgoPayOracleV2.py:123
+main_create_NoOp@37:
+    // v2/AlgoPayOracleV2.py:130
     // class AlgoPayOracleV2(ARC4Contract):
     pushbytes 0x4c5c61ba // method "create()void"
     txna ApplicationArgs 0
@@ -49,7 +49,7 @@ main_create_NoOp@30:
     err
 
 main_delete_application_route@5:
-    // contracts/v2/AlgoPayOracleV2.py:189
+    // v2/AlgoPayOracleV2.py:238
     // @arc4.abimethod(allow_actions=["DeleteApplication"])
     txn OnCompletion
     pushint 5 // DeleteApplication
@@ -60,7 +60,7 @@ main_delete_application_route@5:
     b delete_application
 
 main_update_application_route@4:
-    // contracts/v2/AlgoPayOracleV2.py:183
+    // v2/AlgoPayOracleV2.py:232
     // @arc4.abimethod(allow_actions=["UpdateApplication"])
     txn OnCompletion
     pushint 4 // UpdateApplication
@@ -71,26 +71,635 @@ main_update_application_route@4:
     b update_application
 
 
+// _puya_lib.util.ensure_budget(required_budget: uint64, fee_source: uint64) -> void:
+ensure_budget:
+    proto 2 0
+    frame_dig -2
+    pushint 10
+    +
+
+ensure_budget_while_top@1:
+    dup
+    global OpcodeBudget
+    >
+    bz ensure_budget_after_while@6
+    itxn_begin
+    pushint 6 // appl
+    itxn_field TypeEnum
+    pushint 5 // DeleteApplication
+    itxn_field OnCompletion
+    bytec 15 // 0x068101
+    itxn_field ApprovalProgram
+    bytec 15 // 0x068101
+    itxn_field ClearStateProgram
+    frame_dig -1
+    switch ensure_budget_switch_case_0@3 ensure_budget_switch_case_1@4
+
+ensure_budget_switch_case_next@5:
+    itxn_submit
+    b ensure_budget_while_top@1
+
+ensure_budget_switch_case_1@4:
+    global MinTxnFee
+    itxn_field Fee
+    b ensure_budget_switch_case_next@5
+
+ensure_budget_switch_case_0@3:
+    intc_0 // 0
+    itxn_field Fee
+    b ensure_budget_switch_case_next@5
+
+ensure_budget_after_while@6:
+    retsub
+
+
+// v2.crypto.compute_key_id(scheme_id: uint64, pubkey: bytes) -> bytes:
+compute_key_id:
+    // v2/crypto.py:40-41
+    // @subroutine
+    // def compute_key_id(scheme_id: UInt64, pubkey: Bytes) -> Bytes:
+    proto 2 1
+    // v2/crypto.py:43
+    // scheme_byte = op.extract(op.itob(scheme_id), 7, 1)
+    frame_dig -2
+    itob
+    extract 7 1
+    // v2/crypto.py:44
+    // return op.sha512_256(Bytes(KEY_ID_DOMAIN) + scheme_byte + pubkey)
+    pushbytes 0x416c676f5061793a4b65793a
+    swap
+    concat
+    frame_dig -1
+    concat
+    sha512_256
+    retsub
+
+
+// v2.crypto.build_apc2_digest(genesis_hash: bytes, app_id: uint64, scheme_id: uint64, canonical_id: bytes, action: bytes, currency: bytes, amount_minor: uint64, timestamp: uint64, expires_at: uint64, metadata_hash: bytes) -> bytes:
+build_apc2_digest:
+    // v2/crypto.py:47-59
+    // @subroutine
+    // def build_apc2_digest(
+    //     genesis_hash: Bytes,
+    //     app_id: UInt64,
+    //     scheme_id: UInt64,
+    //     canonical_id: Bytes,
+    //     action: Bytes,
+    //     currency: Bytes,
+    //     amount_minor: UInt64,
+    //     timestamp: UInt64,
+    //     expires_at: UInt64,
+    //     metadata_hash: Bytes,
+    // ) -> Bytes:
+    proto 10 1
+    // v2/crypto.py:61
+    // assert genesis_hash.length == UInt64(32), "genesis_hash must be 32 bytes"
+    frame_dig -10
+    len
+    intc_2 // 32
+    ==
+    assert // genesis_hash must be 32 bytes
+    // v2/crypto.py:62
+    // assert currency.length == UInt64(CURRENCY_BYTES), "currency must be 3 bytes"
+    frame_dig -5
+    len
+    intc_3 // 3
+    ==
+    assert // currency must be 3 bytes
+    // v2/crypto.py:63
+    // assert metadata_hash.length == UInt64(32), "metadata_hash must be 32 bytes"
+    frame_dig -1
+    len
+    intc_2 // 32
+    ==
+    assert // metadata_hash must be 32 bytes
+    // v2/crypto.py:64
+    // assert canonical_id.length <= UInt64(MAX_CANONICAL_ID_BYTES), "canonical_id too long"
+    frame_dig -7
+    len
+    dup
+    intc 4 // 128
+    <=
+    assert // canonical_id too long
+    // v2/crypto.py:65
+    // assert action.length <= UInt64(MAX_ACTION_BYTES), "action too long"
+    frame_dig -6
+    len
+    dup
+    pushint 64
+    <=
+    assert // action too long
+    // v2/crypto.py:67
+    // scheme_byte = op.extract(op.itob(scheme_id), 7, 1)
+    frame_dig -8
+    itob
+    extract 7 1
+    // v2/crypto.py:68
+    // canon_len = op.extract(op.itob(canonical_id.length), 6, 2)
+    uncover 2
+    itob
+    extract 6 2
+    // v2/crypto.py:69
+    // action_len = op.extract(op.itob(action.length), 6, 2)
+    uncover 2
+    itob
+    extract 6 2
+    // v2/crypto.py:72
+    // Bytes(APC2_DOMAIN)
+    pushbytes 0x416c676f5061793a415043323a
+    // v2/crypto.py:72-73
+    // Bytes(APC2_DOMAIN)
+    // + genesis_hash
+    frame_dig -10
+    concat
+    // v2/crypto.py:74
+    // + op.itob(app_id)
+    frame_dig -9
+    itob
+    // v2/crypto.py:72-74
+    // Bytes(APC2_DOMAIN)
+    // + genesis_hash
+    // + op.itob(app_id)
+    concat
+    // v2/crypto.py:72-75
+    // Bytes(APC2_DOMAIN)
+    // + genesis_hash
+    // + op.itob(app_id)
+    // + scheme_byte
+    uncover 3
+    concat
+    // v2/crypto.py:72-76
+    // Bytes(APC2_DOMAIN)
+    // + genesis_hash
+    // + op.itob(app_id)
+    // + scheme_byte
+    // + canon_len
+    uncover 2
+    concat
+    // v2/crypto.py:72-77
+    // Bytes(APC2_DOMAIN)
+    // + genesis_hash
+    // + op.itob(app_id)
+    // + scheme_byte
+    // + canon_len
+    // + canonical_id
+    frame_dig -7
+    concat
+    // v2/crypto.py:72-78
+    // Bytes(APC2_DOMAIN)
+    // + genesis_hash
+    // + op.itob(app_id)
+    // + scheme_byte
+    // + canon_len
+    // + canonical_id
+    // + action_len
+    swap
+    concat
+    // v2/crypto.py:72-79
+    // Bytes(APC2_DOMAIN)
+    // + genesis_hash
+    // + op.itob(app_id)
+    // + scheme_byte
+    // + canon_len
+    // + canonical_id
+    // + action_len
+    // + action
+    frame_dig -6
+    concat
+    // v2/crypto.py:72-80
+    // Bytes(APC2_DOMAIN)
+    // + genesis_hash
+    // + op.itob(app_id)
+    // + scheme_byte
+    // + canon_len
+    // + canonical_id
+    // + action_len
+    // + action
+    // + currency
+    frame_dig -5
+    concat
+    // v2/crypto.py:81
+    // + op.itob(amount_minor)
+    frame_dig -4
+    itob
+    // v2/crypto.py:72-81
+    // Bytes(APC2_DOMAIN)
+    // + genesis_hash
+    // + op.itob(app_id)
+    // + scheme_byte
+    // + canon_len
+    // + canonical_id
+    // + action_len
+    // + action
+    // + currency
+    // + op.itob(amount_minor)
+    concat
+    // v2/crypto.py:82
+    // + op.itob(timestamp)
+    frame_dig -3
+    itob
+    // v2/crypto.py:72-82
+    // Bytes(APC2_DOMAIN)
+    // + genesis_hash
+    // + op.itob(app_id)
+    // + scheme_byte
+    // + canon_len
+    // + canonical_id
+    // + action_len
+    // + action
+    // + currency
+    // + op.itob(amount_minor)
+    // + op.itob(timestamp)
+    concat
+    // v2/crypto.py:83
+    // + op.itob(expires_at)
+    frame_dig -2
+    itob
+    // v2/crypto.py:72-83
+    // Bytes(APC2_DOMAIN)
+    // + genesis_hash
+    // + op.itob(app_id)
+    // + scheme_byte
+    // + canon_len
+    // + canonical_id
+    // + action_len
+    // + action
+    // + currency
+    // + op.itob(amount_minor)
+    // + op.itob(timestamp)
+    // + op.itob(expires_at)
+    concat
+    // v2/crypto.py:72-84
+    // Bytes(APC2_DOMAIN)
+    // + genesis_hash
+    // + op.itob(app_id)
+    // + scheme_byte
+    // + canon_len
+    // + canonical_id
+    // + action_len
+    // + action
+    // + currency
+    // + op.itob(amount_minor)
+    // + op.itob(timestamp)
+    // + op.itob(expires_at)
+    // + metadata_hash
+    frame_dig -1
+    concat
+    // v2/crypto.py:86
+    // return op.sha256(frame)
+    sha256
+    retsub
+
+
+// v2.crypto.is_bls_g1_infinity(sig_g1: bytes) -> uint64:
+is_bls_g1_infinity:
+    // v2/crypto.py:97-98
+    // @subroutine
+    // def is_bls_g1_infinity(sig_g1: Bytes) -> bool:
+    proto 1 1
+    // v2/crypto.py:101
+    // sig_g1 == Bytes(BLS_COMPRESSED_G1_INFINITY)
+    frame_dig -1
+    pushbytes 0xc00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+    ==
+    // v2/crypto.py:101-103
+    // sig_g1 == Bytes(BLS_COMPRESSED_G1_INFINITY)
+    // or sig_g1 == op.bzero(UInt64(BLS_G1_SIG_BYTES))
+    // or sig_g1 == op.bzero(UInt64(96))
+    bnz is_bls_g1_infinity_bool_true@3
+    // v2/crypto.py:102
+    // or sig_g1 == op.bzero(UInt64(BLS_G1_SIG_BYTES))
+    pushint 48
+    bzero
+    frame_dig -1
+    ==
+    // v2/crypto.py:101-103
+    // sig_g1 == Bytes(BLS_COMPRESSED_G1_INFINITY)
+    // or sig_g1 == op.bzero(UInt64(BLS_G1_SIG_BYTES))
+    // or sig_g1 == op.bzero(UInt64(96))
+    bnz is_bls_g1_infinity_bool_true@3
+    // v2/crypto.py:103
+    // or sig_g1 == op.bzero(UInt64(96))
+    pushint 96
+    bzero
+    frame_dig -1
+    ==
+    // v2/crypto.py:101-103
+    // sig_g1 == Bytes(BLS_COMPRESSED_G1_INFINITY)
+    // or sig_g1 == op.bzero(UInt64(BLS_G1_SIG_BYTES))
+    // or sig_g1 == op.bzero(UInt64(96))
+    bz is_bls_g1_infinity_bool_false@4
+
+is_bls_g1_infinity_bool_true@3:
+    intc_1 // 1
+    // v2/crypto.py:100-104
+    // return (
+    //     sig_g1 == Bytes(BLS_COMPRESSED_G1_INFINITY)
+    //     or sig_g1 == op.bzero(UInt64(BLS_G1_SIG_BYTES))
+    //     or sig_g1 == op.bzero(UInt64(96))
+    // )
+    retsub
+
+is_bls_g1_infinity_bool_false@4:
+    intc_0 // 0
+    // v2/crypto.py:100-104
+    // return (
+    //     sig_g1 == Bytes(BLS_COMPRESSED_G1_INFINITY)
+    //     or sig_g1 == op.bzero(UInt64(BLS_G1_SIG_BYTES))
+    //     or sig_g1 == op.bzero(UInt64(96))
+    // )
+    retsub
+
+
+// v2.crypto.is_bls_g2_infinity(pubkey_g2: bytes) -> uint64:
+is_bls_g2_infinity:
+    // v2/crypto.py:107-108
+    // @subroutine
+    // def is_bls_g2_infinity(pubkey_g2: Bytes) -> bool:
+    proto 1 1
+    // v2/crypto.py:111
+    // pubkey_g2 == Bytes(BLS_COMPRESSED_G2_INFINITY)
+    frame_dig -1
+    pushbytes 0xc00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+    ==
+    // v2/crypto.py:111-113
+    // pubkey_g2 == Bytes(BLS_COMPRESSED_G2_INFINITY)
+    // or pubkey_g2 == op.bzero(UInt64(BLS_G2_PUBKEY_BYTES))
+    // or pubkey_g2 == op.bzero(UInt64(192))
+    bnz is_bls_g2_infinity_bool_true@3
+    // v2/crypto.py:112
+    // or pubkey_g2 == op.bzero(UInt64(BLS_G2_PUBKEY_BYTES))
+    pushint 96
+    bzero
+    frame_dig -1
+    ==
+    // v2/crypto.py:111-113
+    // pubkey_g2 == Bytes(BLS_COMPRESSED_G2_INFINITY)
+    // or pubkey_g2 == op.bzero(UInt64(BLS_G2_PUBKEY_BYTES))
+    // or pubkey_g2 == op.bzero(UInt64(192))
+    bnz is_bls_g2_infinity_bool_true@3
+    // v2/crypto.py:113
+    // or pubkey_g2 == op.bzero(UInt64(192))
+    pushint 192
+    bzero
+    frame_dig -1
+    ==
+    // v2/crypto.py:111-113
+    // pubkey_g2 == Bytes(BLS_COMPRESSED_G2_INFINITY)
+    // or pubkey_g2 == op.bzero(UInt64(BLS_G2_PUBKEY_BYTES))
+    // or pubkey_g2 == op.bzero(UInt64(192))
+    bz is_bls_g2_infinity_bool_false@4
+
+is_bls_g2_infinity_bool_true@3:
+    intc_1 // 1
+    // v2/crypto.py:110-114
+    // return (
+    //     pubkey_g2 == Bytes(BLS_COMPRESSED_G2_INFINITY)
+    //     or pubkey_g2 == op.bzero(UInt64(BLS_G2_PUBKEY_BYTES))
+    //     or pubkey_g2 == op.bzero(UInt64(192))
+    // )
+    retsub
+
+is_bls_g2_infinity_bool_false@4:
+    intc_0 // 0
+    // v2/crypto.py:110-114
+    // return (
+    //     pubkey_g2 == Bytes(BLS_COMPRESSED_G2_INFINITY)
+    //     or pubkey_g2 == op.bzero(UInt64(BLS_G2_PUBKEY_BYTES))
+    //     or pubkey_g2 == op.bzero(UInt64(192))
+    // )
+    retsub
+
+
+// v2.crypto._pad_48(raw: bytes) -> bytes:
+_pad_48:
+    // v2/crypto.py:117-118
+    // @subroutine
+    // def _pad_48(raw: Bytes) -> Bytes:
+    proto 1 1
+    // v2/crypto.py:119
+    // if raw.length >= UInt64(48):
+    frame_dig -1
+    len
+    dup
+    pushint 48
+    >=
+    bz _pad_48_after_if_else@2
+    // v2/crypto.py:120
+    // return op.extract(raw, raw.length - UInt64(48), 48)
+    pushint 48
+    -
+    frame_dig -1
+    swap
+    pushint 48
+    extract3
+    retsub
+
+_pad_48_after_if_else@2:
+    // v2/crypto.py:121
+    // return op.bzero(UInt64(48) - raw.length) + raw
+    pushint 48
+    swap
+    -
+    bzero
+    frame_dig -1
+    concat
+    retsub
+
+
+// v2.crypto.verify_bls_signature(msg_digest: bytes, pubkey_g2: bytes, sig_g1: bytes) -> uint64:
+verify_bls_signature:
+    // v2/crypto.py:154-155
+    // @subroutine
+    // def verify_bls_signature(msg_digest: Bytes, pubkey_g2: Bytes, sig_g1: Bytes) -> bool:
+    proto 3 1
+    // v2/crypto.py:164
+    // if is_bls_g1_infinity(sig_g1) or is_bls_g2_infinity(pubkey_g2):
+    frame_dig -1
+    callsub is_bls_g1_infinity
+    bnz verify_bls_signature_if_body@2
+    frame_dig -2
+    callsub is_bls_g2_infinity
+    bz verify_bls_signature_after_if_else@3
+
+verify_bls_signature_if_body@2:
+    // v2/crypto.py:165
+    // return False
+    intc_0 // 0
+    retsub
+
+verify_bls_signature_after_if_else@3:
+    // v2/crypto.py:129-130
+    // # z_pad (64 B) || msg || I2OSP(128, 2) || I2OSP(0, 1) || DST_prime
+    // b0 = op.sha256(op.bzero(UInt64(64)) + msg + Bytes.from_hex("008000") + dst_prime)
+    pushint 64
+    bzero
+    frame_dig -3
+    concat
+    pushbytes 0x008000424c535f5349475f424c53313233383147315f584d443a5348412d3235365f535357555f524f5f504f505f2b
+    concat
+    sha256
+    // v2/crypto.py:131
+    // b1 = op.sha256(b0 + Bytes.from_hex("01") + dst_prime)
+    dup
+    pushbytes 0x01424c535f5349475f424c53313233383147315f584d443a5348412d3235365f535357555f524f5f504f505f2b
+    concat
+    sha256
+    // v2/crypto.py:132
+    // b2 = op.sha256((b0 ^ b1) + Bytes.from_hex("02") + dst_prime)
+    dup2
+    b^
+    pushbytes 0x02424c535f5349475f424c53313233383147315f584d443a5348412d3235365f535357555f524f5f504f505f2b
+    concat
+    sha256
+    // v2/crypto.py:133
+    // b3 = op.sha256((b0 ^ b2) + Bytes.from_hex("03") + dst_prime)
+    dig 2
+    dig 1
+    b^
+    pushbytes 0x03424c535f5349475f424c53313233383147315f584d443a5348412d3235365f535357555f524f5f504f505f2b
+    concat
+    sha256
+    // v2/crypto.py:134
+    // b4 = op.sha256((b0 ^ b3) + Bytes.from_hex("04") + dst_prime)
+    uncover 3
+    dig 1
+    b^
+    pushbytes 0x04424c535f5349475f424c53313233383147315f584d443a5348412d3235365f535357555f524f5f504f505f2b
+    concat
+    sha256
+    // v2/crypto.py:135
+    // return b1 + b2 + b3 + b4
+    uncover 3
+    uncover 3
+    concat
+    uncover 2
+    concat
+    swap
+    concat
+    // v2/crypto.py:147
+    // u0 = _pad_48((BigUInt.from_bytes(op.extract(uniform, 0, 64)) % p).bytes)
+    dup
+    extract 0 64
+    // v2/crypto.py:146
+    // p = BigUInt.from_bytes(Bytes(BLS12_381_P_BYTES))
+    bytec 16 // 0x1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab
+    // v2/crypto.py:147
+    // u0 = _pad_48((BigUInt.from_bytes(op.extract(uniform, 0, 64)) % p).bytes)
+    b%
+    callsub _pad_48
+    // v2/crypto.py:148
+    // u1 = _pad_48((BigUInt.from_bytes(op.extract(uniform, 64, 64)) % p).bytes)
+    swap
+    extract 64 64
+    // v2/crypto.py:146
+    // p = BigUInt.from_bytes(Bytes(BLS12_381_P_BYTES))
+    bytec 16 // 0x1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab
+    // v2/crypto.py:148
+    // u1 = _pad_48((BigUInt.from_bytes(op.extract(uniform, 64, 64)) % p).bytes)
+    b%
+    callsub _pad_48
+    // v2/crypto.py:149
+    // q0 = op.EllipticCurve.map_to(op.EC.BLS12_381g1, u0)
+    swap
+    ec_map_to BLS12_381g1
+    // v2/crypto.py:150
+    // q1 = op.EllipticCurve.map_to(op.EC.BLS12_381g1, u1)
+    swap
+    ec_map_to BLS12_381g1
+    // v2/crypto.py:151
+    // return op.EllipticCurve.add(op.EC.BLS12_381g1, q0, q1)
+    ec_add BLS12_381g1
+    // v2/crypto.py:167
+    // g1_points = sig_g1 + h_g1
+    frame_dig -1
+    swap
+    concat
+    // v2/crypto.py:168
+    // g2_points = Bytes(BLS12_381_NEG_G2_GENERATOR_UNCOMPRESSED) + pubkey_g2
+    pushbytes 0x024aa2b2f08f0a91260805272dc51051c6e47ad4fa403b02b4510b647ae3d1770bac0326a805bbefd48056c8c121bdb813e02b6052719f607dacd3a088274f65596bd0d09920b61ab5da61bbdc7f5049334cf11213945d57e5ac7d055d042b7e0d1b3cc2c7027888be51d9ef691d77bcb679afda66c73f17f9ee3837a55024f78c71363275a75d75d86bab79f74782aa13fa4d4a0ad8b1ce186ed5061789213d993923066dddaf1040bc3ff59f825c78df74f2d75467e25e0f55f8a00fa030ed
+    frame_dig -2
+    concat
+    // v2/crypto.py:169
+    // return op.EllipticCurve.pairing_check(op.EC.BLS12_381g1, g1_points, g2_points)
+    ec_pairing_check BLS12_381g1
+    retsub
+
+
+// v2.crypto.budget_for_scheme(scheme_id: uint64) -> uint64:
+budget_for_scheme:
+    // v2/crypto.py:232-233
+    // @subroutine
+    // def budget_for_scheme(scheme_id: UInt64) -> UInt64:
+    proto 1 1
+    // v2/crypto.py:235
+    // if scheme_id == UInt64(SCHEME_ED25519):
+    frame_dig -1
+    intc_1 // 1
+    ==
+    bz budget_for_scheme_after_if_else@2
+    // v2/crypto.py:236
+    // return UInt64(BUDGET_ED25519)
+    pushint 2200
+    retsub
+
+budget_for_scheme_after_if_else@2:
+    // v2/crypto.py:237
+    // if scheme_id == UInt64(SCHEME_FALCON1024):
+    frame_dig -1
+    pushint 2
+    ==
+    bz budget_for_scheme_after_if_else@4
+    // v2/crypto.py:238
+    // return UInt64(BUDGET_FALCON1024)
+    pushint 2000
+    retsub
+
+budget_for_scheme_after_if_else@4:
+    // v2/crypto.py:239
+    // if scheme_id == UInt64(SCHEME_HYBRID):
+    frame_dig -1
+    pushint 4
+    ==
+    bz budget_for_scheme_after_if_else@6
+    // v2/crypto.py:240
+    // return UInt64(BUDGET_HYBRID)
+    pushint 4000
+    retsub
+
+budget_for_scheme_after_if_else@6:
+    // v2/crypto.py:241
+    // if scheme_id == UInt64(SCHEME_BLS_QUORUM):
+    frame_dig -1
+    intc_3 // 3
+    ==
+    assert // unsupported scheme
+    // v2/crypto.py:242
+    // return UInt64(BUDGET_BLS_QUORUM)
+    pushint 38000
+    retsub
+
+
 // v2.AlgoPayOracleV2.validate_optional_mbr_payment() -> void:
 validate_optional_mbr_payment:
-    // contracts/v2/AlgoPayOracleV2.py:62-63
+    // v2/AlgoPayOracleV2.py:69-70
     // @subroutine
     // def validate_optional_mbr_payment() -> None:
     proto 0 0
     pushbytes ""
     dup
-    // contracts/v2/AlgoPayOracleV2.py:65
+    // v2/AlgoPayOracleV2.py:72
     // if Txn.group_index > UInt64(0):
     txn GroupIndex
     bz validate_optional_mbr_payment_after_if_else@6
-    // contracts/v2/AlgoPayOracleV2.py:66
+    // v2/AlgoPayOracleV2.py:73
     // prev_idx = Txn.group_index - UInt64(1)
     txn GroupIndex
     intc_1 // 1
     -
     dup
     frame_bury 0
-    // contracts/v2/AlgoPayOracleV2.py:68
+    // v2/AlgoPayOracleV2.py:75
     // if prev.type == TransactionType.Payment:
     gtxns TypeEnum
     intc_1 // pay
@@ -98,18 +707,18 @@ validate_optional_mbr_payment:
     dup
     frame_bury 1
     bz validate_optional_mbr_payment_after_if_else@6
-    // contracts/v2/AlgoPayOracleV2.py:69
+    // v2/AlgoPayOracleV2.py:76
     // pay = gtxn.PaymentTransaction(prev_idx)
     frame_dig 1
     assert // transaction type is pay
-    // contracts/v2/AlgoPayOracleV2.py:70
+    // v2/AlgoPayOracleV2.py:77
     // if pay.receiver == Global.current_application_address:
     frame_dig 0
     gtxns Receiver
     global CurrentApplicationAddress
     ==
     bz validate_optional_mbr_payment_after_if_else@6
-    // contracts/v2/AlgoPayOracleV2.py:71
+    // v2/AlgoPayOracleV2.py:78
     // assert pay.rekey_to == Global.zero_address, "mbr payment rekey_to must be zero"
     frame_dig 0
     dup
@@ -117,12 +726,12 @@ validate_optional_mbr_payment:
     global ZeroAddress
     ==
     assert // mbr payment rekey_to must be zero
-    // contracts/v2/AlgoPayOracleV2.py:73
+    // v2/AlgoPayOracleV2.py:80
     // pay.close_remainder_to == Global.zero_address
     gtxns CloseRemainderTo
     global ZeroAddress
     ==
-    // contracts/v2/AlgoPayOracleV2.py:72-74
+    // v2/AlgoPayOracleV2.py:79-81
     // assert (
     //     pay.close_remainder_to == Global.zero_address
     // ), "mbr payment close_remainder_to must be zero"
@@ -134,54 +743,54 @@ validate_optional_mbr_payment_after_if_else@6:
 
 // v2.AlgoPayOracleV2._expected_pubkey_len(scheme_id: uint64) -> uint64:
 _expected_pubkey_len:
-    // contracts/v2/AlgoPayOracleV2.py:85-86
+    // v2/AlgoPayOracleV2.py:92-93
     // @subroutine
     // def _expected_pubkey_len(scheme_id: UInt64) -> UInt64:
     proto 1 1
-    // contracts/v2/AlgoPayOracleV2.py:87
+    // v2/AlgoPayOracleV2.py:94
     // if scheme_id == UInt64(SCHEME_ED25519):
     frame_dig -1
     intc_1 // 1
     ==
     bz _expected_pubkey_len_after_if_else@2
-    // contracts/v2/AlgoPayOracleV2.py:88
+    // v2/AlgoPayOracleV2.py:95
     // return UInt64(ED25519_PUBKEY_BYTES)
     intc_2 // 32
     retsub
 
 _expected_pubkey_len_after_if_else@2:
-    // contracts/v2/AlgoPayOracleV2.py:89
+    // v2/AlgoPayOracleV2.py:96
     // if scheme_id == UInt64(SCHEME_FALCON1024):
     frame_dig -1
-    intc_3 // 2
+    pushint 2
     ==
     bz _expected_pubkey_len_after_if_else@4
-    // contracts/v2/AlgoPayOracleV2.py:90
+    // v2/AlgoPayOracleV2.py:97
     // return UInt64(FALCON1024_PUBKEY_BYTES)
-    intc 4 // 1793
+    intc 5 // 1793
     retsub
 
 _expected_pubkey_len_after_if_else@4:
-    // contracts/v2/AlgoPayOracleV2.py:91
+    // v2/AlgoPayOracleV2.py:98
     // if scheme_id == UInt64(SCHEME_BLS_QUORUM):
     frame_dig -1
-    pushint 3
+    intc_3 // 3
     ==
     bz _expected_pubkey_len_after_if_else@6
-    // contracts/v2/AlgoPayOracleV2.py:92-93
+    // v2/AlgoPayOracleV2.py:99-100
     // # Storage slot reserved for Phase 4 BLS12-381 G2 pubkeys; verification stays closed until Phase 4.
     // return UInt64(BLS_G2_PUBKEY_BYTES)
     pushint 96
     retsub
 
 _expected_pubkey_len_after_if_else@6:
-    // contracts/v2/AlgoPayOracleV2.py:94
+    // v2/AlgoPayOracleV2.py:101
     // if scheme_id == UInt64(SCHEME_HYBRID):
     frame_dig -1
     pushint 4
     ==
     assert // unsupported scheme
-    // contracts/v2/AlgoPayOracleV2.py:95
+    // v2/AlgoPayOracleV2.py:102
     // return UInt64(HYBRID_PUBKEY_BYTES)
     pushint 1825
     retsub
@@ -189,90 +798,100 @@ _expected_pubkey_len_after_if_else@6:
 
 // v2.AlgoPayOracleV2._resolve_policy(currency: bytes, action: bytes) -> bytes:
 _resolve_policy:
-    // contracts/v2/AlgoPayOracleV2.py:109-110
+    // v2/AlgoPayOracleV2.py:116-117
     // @subroutine
     // def _resolve_policy(currency: Bytes, action: Bytes) -> PaymentPolicy:
     proto 2 1
-    // contracts/v2/AlgoPayOracleV2.py:106
+    // v2/AlgoPayOracleV2.py:113
     // return Bytes(POLICY_BOX_PREFIX) + currency + op.sha256(action)
-    bytec 11 // 0x703a
+    bytec 17 // 0x703a
     frame_dig -2
     concat
     dup
     frame_dig -1
     sha256
     concat
-    // contracts/v2/AlgoPayOracleV2.py:113
+    // v2/AlgoPayOracleV2.py:120
     // raw, exists = op.Box.get(exact_key)
     box_get
-    // contracts/v2/AlgoPayOracleV2.py:114
+    // v2/AlgoPayOracleV2.py:121
     // if exists:
     bz _resolve_policy_after_if_else@2
-    // contracts/v2/AlgoPayOracleV2.py:115
+    // v2/AlgoPayOracleV2.py:122
     // return PaymentPolicy.from_bytes(raw)
     swap
     retsub
 
 _resolve_policy_after_if_else@2:
     pop
-    // contracts/v2/AlgoPayOracleV2.py:106
+    // v2/AlgoPayOracleV2.py:113
     // return Bytes(POLICY_BOX_PREFIX) + currency + op.sha256(action)
     pushbytes 0x684888c0ebb17f374298b65ee2807526c066094c701bcc7ebbe1c1095f494fc1
     concat
-    // contracts/v2/AlgoPayOracleV2.py:118
+    // v2/AlgoPayOracleV2.py:125
     // w_raw, w_exists = op.Box.get(wildcard_key)
     box_get
-    // contracts/v2/AlgoPayOracleV2.py:119
+    // v2/AlgoPayOracleV2.py:126
     // assert w_exists, "policy not found"
     assert // policy not found
-    // contracts/v2/AlgoPayOracleV2.py:120
+    // v2/AlgoPayOracleV2.py:127
     // return PaymentPolicy.from_bytes(w_raw)
     retsub
 
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.create[routing]() -> void:
 create:
-    // contracts/v2/AlgoPayOracleV2.py:143
+    // v2/AlgoPayOracleV2.py:190
     // self.total_verified.value = UInt64(0)
     bytec 6 // "total_verified"
     intc_0 // 0
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:144
+    // v2/AlgoPayOracleV2.py:191
     // self.oracle_count.value = UInt64(0)
-    bytec_2 // "oracle_count"
+    bytec_3 // "oracle_count"
     intc_0 // 0
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:145
+    // v2/AlgoPayOracleV2.py:192
     // self.active_oracle_count.value = UInt64(0)
     bytec_1 // "active_oracle_count"
     intc_0 // 0
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:146
+    // v2/AlgoPayOracleV2.py:193
     // self.paused.value = UInt64(0)
-    bytec_3 // "paused"
+    bytec_2 // "paused"
     intc_0 // 0
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:147
+    // v2/AlgoPayOracleV2.py:194
     // self.immutable.value = UInt64(0)
-    bytec 7 // "immutable"
+    bytec 9 // "immutable"
     intc_0 // 0
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:148
+    // v2/AlgoPayOracleV2.py:195
     // self.quorum_threshold.value = UInt64(0)
-    pushbytes "quorum_threshold"
+    bytec 10 // "quorum_threshold"
     intc_0 // 0
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:149
+    // v2/AlgoPayOracleV2.py:196
+    // self.bls_occupied_mask.value = UInt64(0)
+    bytec 7 // "bls_occupied_mask"
+    intc_0 // 0
+    app_global_put
+    // v2/AlgoPayOracleV2.py:197
+    // self.active_bls_count.value = UInt64(0)
+    bytec 4 // "active_bls_count"
+    intc_0 // 0
+    app_global_put
+    // v2/AlgoPayOracleV2.py:198
     // self.admin_address.value = Txn.sender.bytes
-    bytec 9 // "admin_address"
+    bytec 13 // "admin_address"
     txn Sender
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:150
+    // v2/AlgoPayOracleV2.py:199
     // self.pending_admin.value = Global.zero_address.bytes
-    bytec 4 // "pending_admin"
+    bytec 11 // "pending_admin"
     global ZeroAddress
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:140-141
+    // v2/AlgoPayOracleV2.py:187-188
     // # ── Lifecycle & Governance ────────────────────────────────────────────────
     // @arc4.abimethod(create="require")
     intc_1 // 1
@@ -281,7 +900,7 @@ create:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.propose_admin[routing]() -> void:
 propose_admin:
-    // contracts/v2/AlgoPayOracleV2.py:155
+    // v2/AlgoPayOracleV2.py:204
     // @arc4.abimethod
     txna ApplicationArgs 1
     dup
@@ -289,21 +908,21 @@ propose_admin:
     intc_2 // 32
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
-    // contracts/v2/AlgoPayOracleV2.py:157
+    // v2/AlgoPayOracleV2.py:206
     // self._assert_admin()
     callsub _assert_admin
-    // contracts/v2/AlgoPayOracleV2.py:158
+    // v2/AlgoPayOracleV2.py:207
     // assert new_admin.native != Global.zero_address, "new_admin cannot be zero address"
     dup
     global ZeroAddress
     !=
     assert // new_admin cannot be zero address
-    // contracts/v2/AlgoPayOracleV2.py:159
+    // v2/AlgoPayOracleV2.py:208
     // self.pending_admin.value = new_admin.bytes
-    bytec 4 // "pending_admin"
+    bytec 11 // "pending_admin"
     swap
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:155
+    // v2/AlgoPayOracleV2.py:204
     // @arc4.abimethod
     intc_1 // 1
     return
@@ -311,32 +930,32 @@ propose_admin:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.accept_admin[routing]() -> void:
 accept_admin:
-    // contracts/v2/AlgoPayOracleV2.py:163
+    // v2/AlgoPayOracleV2.py:212
     // assert self.pending_admin.value != Global.zero_address.bytes, "no pending admin"
     intc_0 // 0
-    bytec 4 // "pending_admin"
+    bytec 11 // "pending_admin"
     app_global_get_ex
     assert // check self.pending_admin exists
     dup
     global ZeroAddress
     !=
     assert // no pending admin
-    // contracts/v2/AlgoPayOracleV2.py:164
+    // v2/AlgoPayOracleV2.py:213
     // assert Txn.sender.bytes == self.pending_admin.value, "only pending admin"
     txn Sender
     ==
     assert // only pending admin
-    // contracts/v2/AlgoPayOracleV2.py:165
+    // v2/AlgoPayOracleV2.py:214
     // self.admin_address.value = Txn.sender.bytes
-    bytec 9 // "admin_address"
+    bytec 13 // "admin_address"
     txn Sender
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:166
+    // v2/AlgoPayOracleV2.py:215
     // self.pending_admin.value = Global.zero_address.bytes
-    bytec 4 // "pending_admin"
+    bytec 11 // "pending_admin"
     global ZeroAddress
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:161
+    // v2/AlgoPayOracleV2.py:210
     // @arc4.abimethod
     intc_1 // 1
     return
@@ -344,15 +963,15 @@ accept_admin:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.cancel_admin_transfer[routing]() -> void:
 cancel_admin_transfer:
-    // contracts/v2/AlgoPayOracleV2.py:170
+    // v2/AlgoPayOracleV2.py:219
     // self._assert_admin()
     callsub _assert_admin
-    // contracts/v2/AlgoPayOracleV2.py:171
+    // v2/AlgoPayOracleV2.py:220
     // self.pending_admin.value = Global.zero_address.bytes
-    bytec 4 // "pending_admin"
+    bytec 11 // "pending_admin"
     global ZeroAddress
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:168
+    // v2/AlgoPayOracleV2.py:217
     // @arc4.abimethod
     intc_1 // 1
     return
@@ -360,7 +979,7 @@ cancel_admin_transfer:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.set_paused[routing]() -> void:
 set_paused:
-    // contracts/v2/AlgoPayOracleV2.py:173
+    // v2/AlgoPayOracleV2.py:222
     // @arc4.abimethod
     txna ApplicationArgs 1
     dup
@@ -368,17 +987,17 @@ set_paused:
     intc_1 // 1
     ==
     assert // invalid number of bytes for arc4.bool
-    // contracts/v2/AlgoPayOracleV2.py:175
+    // v2/AlgoPayOracleV2.py:224
     // self._assert_admin()
     callsub _assert_admin
-    // contracts/v2/AlgoPayOracleV2.py:176
+    // v2/AlgoPayOracleV2.py:225
     // self.paused.value = UInt64(1) if paused.native else UInt64(0)
     intc_0 // 0
     getbit
-    bytec_3 // "paused"
+    bytec_2 // "paused"
     swap
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:173
+    // v2/AlgoPayOracleV2.py:222
     // @arc4.abimethod
     intc_1 // 1
     return
@@ -386,15 +1005,15 @@ set_paused:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.lock_immutable[routing]() -> void:
 lock_immutable:
-    // contracts/v2/AlgoPayOracleV2.py:180
+    // v2/AlgoPayOracleV2.py:229
     // self._assert_admin()
     callsub _assert_admin
-    // contracts/v2/AlgoPayOracleV2.py:181
+    // v2/AlgoPayOracleV2.py:230
     // self.immutable.value = UInt64(1)
-    bytec 7 // "immutable"
+    bytec 9 // "immutable"
     intc_1 // 1
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:178
+    // v2/AlgoPayOracleV2.py:227
     // @arc4.abimethod
     intc_1 // 1
     return
@@ -402,27 +1021,27 @@ lock_immutable:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.update_application[routing]() -> void:
 update_application:
-    // contracts/v2/AlgoPayOracleV2.py:185
+    // v2/AlgoPayOracleV2.py:234
     // self._assert_admin()
     callsub _assert_admin
-    // contracts/v2/AlgoPayOracleV2.py:186
+    // v2/AlgoPayOracleV2.py:235
     // assert self.immutable.value == UInt64(0), "contract is immutable"
     intc_0 // 0
-    bytec 7 // "immutable"
+    bytec 9 // "immutable"
     app_global_get_ex
     assert // check self.immutable exists
     !
     assert // contract is immutable
-    // contracts/v2/AlgoPayOracleV2.py:187
+    // v2/AlgoPayOracleV2.py:236
     // assert self.paused.value == UInt64(1), "contract must be paused"
     intc_0 // 0
-    bytec_3 // "paused"
+    bytec_2 // "paused"
     app_global_get_ex
     assert // check self.paused exists
     intc_1 // 1
     ==
     assert // contract must be paused
-    // contracts/v2/AlgoPayOracleV2.py:183
+    // v2/AlgoPayOracleV2.py:232
     // @arc4.abimethod(allow_actions=["UpdateApplication"])
     intc_1 // 1
     return
@@ -430,27 +1049,27 @@ update_application:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.delete_application[routing]() -> void:
 delete_application:
-    // contracts/v2/AlgoPayOracleV2.py:191
+    // v2/AlgoPayOracleV2.py:240
     // self._assert_admin()
     callsub _assert_admin
-    // contracts/v2/AlgoPayOracleV2.py:192
+    // v2/AlgoPayOracleV2.py:241
     // assert self.immutable.value == UInt64(0), "contract is immutable"
     intc_0 // 0
-    bytec 7 // "immutable"
+    bytec 9 // "immutable"
     app_global_get_ex
     assert // check self.immutable exists
     !
     assert // contract is immutable
-    // contracts/v2/AlgoPayOracleV2.py:193
+    // v2/AlgoPayOracleV2.py:242
     // assert self.paused.value == UInt64(1), "contract must be paused"
     intc_0 // 0
-    bytec_3 // "paused"
+    bytec_2 // "paused"
     app_global_get_ex
     assert // check self.paused exists
     intc_1 // 1
     ==
     assert // contract must be paused
-    // contracts/v2/AlgoPayOracleV2.py:194
+    // v2/AlgoPayOracleV2.py:243
     // assert self.active_oracle_count.value == UInt64(0), "active oracles remain"
     intc_0 // 0
     bytec_1 // "active_oracle_count"
@@ -458,7 +1077,7 @@ delete_application:
     assert // check self.active_oracle_count exists
     !
     assert // active oracles remain
-    // contracts/v2/AlgoPayOracleV2.py:189
+    // v2/AlgoPayOracleV2.py:238
     // @arc4.abimethod(allow_actions=["DeleteApplication"])
     intc_1 // 1
     return
@@ -466,7 +1085,7 @@ delete_application:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.add_oracle[routing]() -> void:
 add_oracle:
-    // contracts/v2/AlgoPayOracleV2.py:196-197
+    // v2/AlgoPayOracleV2.py:245-246
     // # ── Oracle Registry ───────────────────────────────────────────────────────
     // @arc4.abimethod
     txna ApplicationArgs 1
@@ -479,25 +1098,33 @@ add_oracle:
     dup
     intc_0 // 0
     extract_uint16 // on error: invalid array length header
-    intc_3 // 2
+    pushint 2
     +
     dig 1
     len
     ==
     assert // invalid number of bytes for arc4.dynamic_array<arc4.uint8>
-    // contracts/v2/AlgoPayOracleV2.py:199
+    // v2/AlgoPayOracleV2.py:248
     // self._assert_admin()
     callsub _assert_admin
-    // contracts/v2/AlgoPayOracleV2.py:200
+    // v2/AlgoPayOracleV2.py:249
     // validate_optional_mbr_payment()
     callsub validate_optional_mbr_payment
-    // contracts/v2/AlgoPayOracleV2.py:202
-    // expected_len = _expected_pubkey_len(scheme_id.as_uint64())
+    // v2/AlgoPayOracleV2.py:251
+    // sid = scheme_id.as_uint64()
     dig 1
     btoi
+    // v2/AlgoPayOracleV2.py:252
+    // assert sid != UInt64(SCHEME_BLS_QUORUM), "use add_bls_oracle for BLS"
+    dup
+    intc_3 // 3
+    !=
+    assert // use add_bls_oracle for BLS
+    // v2/AlgoPayOracleV2.py:253
+    // expected_len = _expected_pubkey_len(sid)
     dup
     callsub _expected_pubkey_len
-    // contracts/v2/AlgoPayOracleV2.py:203
+    // v2/AlgoPayOracleV2.py:254
     // assert pubkey.native.length == expected_len, "invalid pubkey length"
     dig 2
     extract 2 0
@@ -506,42 +1133,32 @@ add_oracle:
     uncover 2
     ==
     assert // invalid pubkey length
-    // contracts/v2/crypto.py:35
-    // scheme_byte = op.extract(op.itob(scheme_id), 7, 1)
-    swap
-    itob
-    extract 7 1
-    // contracts/v2/crypto.py:36
-    // return op.sha512_256(Bytes(KEY_ID_DOMAIN) + scheme_byte + pubkey)
-    pushbytes 0x416c676f5061793a4b65793a
-    swap
-    concat
-    swap
-    concat
-    sha512_256
-    // contracts/v2/AlgoPayOracleV2.py:101
+    // v2/AlgoPayOracleV2.py:256
+    // key_id = compute_key_id(sid, pubkey.native)
+    callsub compute_key_id
+    // v2/AlgoPayOracleV2.py:108
     // return Bytes(ORACLE_BOX_PREFIX) + oracle_key_id
     bytec 5 // 0x6f3a
     dig 1
     concat
-    // contracts/v2/AlgoPayOracleV2.py:207
+    // v2/AlgoPayOracleV2.py:258
     // existing_val, exists = op.Box.get(box_key)
     dup
     box_len
     bury 1
-    // contracts/v2/AlgoPayOracleV2.py:208
+    // v2/AlgoPayOracleV2.py:259
     // assert not exists, "oracle already exists"
     !
     assert // oracle already exists
-    // contracts/v2/AlgoPayOracleV2.py:213
+    // v2/AlgoPayOracleV2.py:264
     // bls_index=arc4.UInt16(0),
     intc_0 // 0
     itob
-    // contracts/v2/AlgoPayOracleV2.py:214
+    // v2/AlgoPayOracleV2.py:265
     // added_at=arc4.UInt64(Global.latest_timestamp),
     global LatestTimestamp
     itob
-    // contracts/v2/AlgoPayOracleV2.py:210-217
+    // v2/AlgoPayOracleV2.py:261-268
     // rec = OracleRecord(
     //     scheme_id=scheme_id,
     //     status=arc4.UInt8(ORACLE_ACTIVE),
@@ -557,25 +1174,25 @@ add_oracle:
     concat
     swap
     concat
-    bytec 12 // 0x0016
+    bytec 14 // 0x0016
     concat
     uncover 3
     concat
-    // contracts/v2/AlgoPayOracleV2.py:218
+    // v2/AlgoPayOracleV2.py:269
     // op.Box.put(box_key, rec.copy().bytes)
     box_put
-    // contracts/v2/AlgoPayOracleV2.py:219
+    // v2/AlgoPayOracleV2.py:270
     // self.oracle_count.value += UInt64(1)
     intc_0 // 0
-    bytec_2 // "oracle_count"
+    bytec_3 // "oracle_count"
     app_global_get_ex
     assert // check self.oracle_count exists
     intc_1 // 1
     +
-    bytec_2 // "oracle_count"
+    bytec_3 // "oracle_count"
     swap
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:220
+    // v2/AlgoPayOracleV2.py:271
     // self.active_oracle_count.value += UInt64(1)
     intc_0 // 0
     bytec_1 // "active_oracle_count"
@@ -586,8 +1203,253 @@ add_oracle:
     bytec_1 // "active_oracle_count"
     swap
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:196-197
+    // v2/AlgoPayOracleV2.py:245-246
     // # ── Oracle Registry ───────────────────────────────────────────────────────
+    // @arc4.abimethod
+    bytec_0 // 0x151f7c75
+    swap
+    concat
+    log
+    intc_1 // 1
+    return
+
+
+// v2.AlgoPayOracleV2.AlgoPayOracleV2.set_quorum_threshold[routing]() -> void:
+set_quorum_threshold:
+    // v2/AlgoPayOracleV2.py:274
+    // @arc4.abimethod
+    txna ApplicationArgs 1
+    dup
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    // v2/AlgoPayOracleV2.py:276
+    // self._assert_admin()
+    callsub _assert_admin
+    // v2/AlgoPayOracleV2.py:278
+    // threshold.as_uint64() <= self.active_bls_count.value
+    btoi
+    intc_0 // 0
+    bytec 4 // "active_bls_count"
+    app_global_get_ex
+    assert // check self.active_bls_count exists
+    dig 1
+    >=
+    // v2/AlgoPayOracleV2.py:277-279
+    // assert (
+    //     threshold.as_uint64() <= self.active_bls_count.value
+    // ), "threshold exceeds active BLS oracles"
+    assert // threshold exceeds active BLS oracles
+    // v2/AlgoPayOracleV2.py:280
+    // self.quorum_threshold.value = threshold.as_uint64()
+    bytec 10 // "quorum_threshold"
+    swap
+    app_global_put
+    // v2/AlgoPayOracleV2.py:274
+    // @arc4.abimethod
+    intc_1 // 1
+    return
+
+
+// v2.AlgoPayOracleV2.AlgoPayOracleV2.add_bls_oracle[routing]() -> void:
+add_bls_oracle:
+    // v2/AlgoPayOracleV2.py:282
+    // @arc4.abimethod
+    txna ApplicationArgs 1
+    dup
+    len
+    dup
+    pushint 96
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 96>
+    txna ApplicationArgs 2
+    dup
+    len
+    pushint 2
+    ==
+    assert // invalid number of bytes for arc4.uint16
+    txna ApplicationArgs 3
+    dup
+    len
+    pushint 48
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 48>
+    // v2/AlgoPayOracleV2.py:290
+    // self._assert_admin()
+    callsub _assert_admin
+    // v2/AlgoPayOracleV2.py:291
+    // validate_optional_mbr_payment()
+    callsub validate_optional_mbr_payment
+    // v2/AlgoPayOracleV2.py:293
+    // idx = bls_index.as_uint64()
+    dig 1
+    btoi
+    // v2/AlgoPayOracleV2.py:294
+    // assert idx < UInt64(BLS_MAX_SIGNERS), "bls_index out of range"
+    dup
+    pushint 64
+    <
+    assert // bls_index out of range
+    // v2/AlgoPayOracleV2.py:295
+    // bit = UInt64(1) << idx
+    intc_1 // 1
+    swap
+    shl
+    // v2/AlgoPayOracleV2.py:296
+    // assert (self.bls_occupied_mask.value & bit) == UInt64(0), "bls_index already occupied"
+    intc_0 // 0
+    bytec 7 // "bls_occupied_mask"
+    app_global_get_ex
+    assert // check self.bls_occupied_mask exists
+    dig 1
+    &
+    !
+    assert // bls_index already occupied
+    // v2/AlgoPayOracleV2.py:298
+    // assert not is_bls_g2_infinity(pubkey_g2.bytes), "pubkey_g2 cannot be infinity"
+    dig 4
+    callsub is_bls_g2_infinity
+    !
+    assert // pubkey_g2 cannot be infinity
+    // v2/AlgoPayOracleV2.py:299
+    // assert not is_bls_g1_infinity(pop_sig_g1.bytes), "pop_sig_g1 cannot be infinity"
+    dig 1
+    callsub is_bls_g1_infinity
+    !
+    assert // pop_sig_g1 cannot be infinity
+    // v2/AlgoPayOracleV2.py:301
+    // ensure_budget(budget_for_scheme(UInt64(SCHEME_BLS_QUORUM)), fee_source=OpUpFeeSource.GroupCredit)
+    intc_3 // 3
+    callsub budget_for_scheme
+    intc_0 // 0
+    callsub ensure_budget
+    // v2/AlgoPayOracleV2.py:303
+    // key_id = compute_key_id(UInt64(SCHEME_BLS_QUORUM), pubkey_g2.bytes)
+    intc_3 // 3
+    dig 5
+    callsub compute_key_id
+    // v2/AlgoPayOracleV2.py:108
+    // return Bytes(ORACLE_BOX_PREFIX) + oracle_key_id
+    bytec 5 // 0x6f3a
+    dig 1
+    concat
+    // v2/AlgoPayOracleV2.py:305
+    // existing_val, exists = op.Box.get(box_key)
+    dup
+    box_len
+    bury 1
+    // v2/AlgoPayOracleV2.py:306
+    // assert not exists, "oracle already exists"
+    !
+    assert // oracle already exists
+    // v2/AlgoPayOracleV2.py:310
+    // Global.current_application_id.id,
+    global CurrentApplicationID
+    // v2/crypto.py:94
+    // return op.sha256(Bytes(BLS_POP_DOMAIN) + genesis_hash + op.itob(app_id) + pubkey_g2)
+    pushbytes 0x416c676f5061793a424c532d506f503a
+    // v2/AlgoPayOracleV2.py:309
+    // Global.genesis_hash,
+    global GenesisHash
+    // v2/crypto.py:94
+    // return op.sha256(Bytes(BLS_POP_DOMAIN) + genesis_hash + op.itob(app_id) + pubkey_g2)
+    concat
+    swap
+    itob
+    concat
+    dig 7
+    concat
+    sha256
+    // v2/AlgoPayOracleV2.py:313
+    // assert verify_bls_signature(pop_digest, pubkey_g2.bytes, pop_sig_g1.bytes), "invalid BLS PoP"
+    dig 7
+    uncover 5
+    callsub verify_bls_signature
+    assert // invalid BLS PoP
+    // v2/AlgoPayOracleV2.py:319
+    // added_at=arc4.UInt64(Global.latest_timestamp),
+    global LatestTimestamp
+    itob
+    // v2/AlgoPayOracleV2.py:320
+    // revoked_at=arc4.UInt64(0),
+    intc_0 // 0
+    itob
+    // v2/AlgoPayOracleV2.py:321
+    // pubkey=arc4.DynamicBytes(pubkey_g2.bytes),
+    uncover 6
+    itob
+    extract 6 2
+    uncover 7
+    concat
+    // v2/AlgoPayOracleV2.py:315-322
+    // rec = OracleRecord(
+    //     scheme_id=arc4.UInt8(SCHEME_BLS_QUORUM),
+    //     status=arc4.UInt8(ORACLE_ACTIVE),
+    //     bls_index=bls_index,
+    //     added_at=arc4.UInt64(Global.latest_timestamp),
+    //     revoked_at=arc4.UInt64(0),
+    //     pubkey=arc4.DynamicBytes(pubkey_g2.bytes),
+    // )
+    pushbytes 0x0301
+    uncover 7
+    concat
+    uncover 3
+    concat
+    uncover 2
+    concat
+    bytec 14 // 0x0016
+    concat
+    swap
+    concat
+    // v2/AlgoPayOracleV2.py:323
+    // op.Box.put(box_key, rec.copy().bytes)
+    box_put
+    // v2/AlgoPayOracleV2.py:324
+    // self.bls_occupied_mask.value = self.bls_occupied_mask.value | bit
+    intc_0 // 0
+    bytec 7 // "bls_occupied_mask"
+    app_global_get_ex
+    assert // check self.bls_occupied_mask exists
+    uncover 2
+    |
+    bytec 7 // "bls_occupied_mask"
+    swap
+    app_global_put
+    // v2/AlgoPayOracleV2.py:325
+    // self.oracle_count.value += UInt64(1)
+    intc_0 // 0
+    bytec_3 // "oracle_count"
+    app_global_get_ex
+    assert // check self.oracle_count exists
+    intc_1 // 1
+    +
+    bytec_3 // "oracle_count"
+    swap
+    app_global_put
+    // v2/AlgoPayOracleV2.py:326
+    // self.active_oracle_count.value += UInt64(1)
+    intc_0 // 0
+    bytec_1 // "active_oracle_count"
+    app_global_get_ex
+    assert // check self.active_oracle_count exists
+    intc_1 // 1
+    +
+    bytec_1 // "active_oracle_count"
+    swap
+    app_global_put
+    // v2/AlgoPayOracleV2.py:327
+    // self.active_bls_count.value += UInt64(1)
+    intc_0 // 0
+    bytec 4 // "active_bls_count"
+    app_global_get_ex
+    assert // check self.active_bls_count exists
+    intc_1 // 1
+    +
+    bytec 4 // "active_bls_count"
+    swap
+    app_global_put
+    // v2/AlgoPayOracleV2.py:282
     // @arc4.abimethod
     bytec_0 // 0x151f7c75
     swap
@@ -599,7 +1461,7 @@ add_oracle:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.revoke_oracle[routing]() -> void:
 revoke_oracle:
-    // contracts/v2/AlgoPayOracleV2.py:223
+    // v2/AlgoPayOracleV2.py:330
     // @arc4.abimethod
     txna ApplicationArgs 1
     dup
@@ -607,22 +1469,25 @@ revoke_oracle:
     intc_2 // 32
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
-    // contracts/v2/AlgoPayOracleV2.py:225
+    // v2/AlgoPayOracleV2.py:332
     // self._assert_admin()
     callsub _assert_admin
-    // contracts/v2/AlgoPayOracleV2.py:101
+    // v2/AlgoPayOracleV2.py:108
     // return Bytes(ORACLE_BOX_PREFIX) + oracle_key_id
     bytec 5 // 0x6f3a
     swap
     concat
-    // contracts/v2/AlgoPayOracleV2.py:227
-    // raw, exists = op.Box.get(box_key)
     dup
+    // v2/AlgoPayOracleV2.py:334
+    // raw, exists = op.Box.get(box_key)
     box_get
-    // contracts/v2/AlgoPayOracleV2.py:228
+    swap
+    dup
+    uncover 2
+    // v2/AlgoPayOracleV2.py:335
     // assert exists, "oracle not found"
     assert // oracle not found
-    // contracts/v2/AlgoPayOracleV2.py:231
+    // v2/AlgoPayOracleV2.py:338
     // assert rec.status.as_uint64() == UInt64(ORACLE_ACTIVE), "oracle already revoked"
     dup
     intc_1 // 1
@@ -630,33 +1495,82 @@ revoke_oracle:
     intc_1 // 1
     ==
     assert // oracle already revoked
-    // contracts/v2/AlgoPayOracleV2.py:234
-    // scheme_id=rec.scheme_id,
+    // v2/AlgoPayOracleV2.py:340
+    // if rec.scheme_id.as_uint64() == UInt64(SCHEME_BLS_QUORUM):
     dup
     extract 0 1
-    // contracts/v2/AlgoPayOracleV2.py:236
+    swap
+    intc_0 // 0
+    getbyte
+    intc_3 // 3
+    ==
+    bz revoke_oracle_after_if_else@5
+    // v2/AlgoPayOracleV2.py:341
+    // if self.paused.value == UInt64(0):
+    intc_0 // 0
+    bytec_2 // "paused"
+    app_global_get_ex
+    assert // check self.paused exists
+    bnz revoke_oracle_after_if_else@4
+    // v2/AlgoPayOracleV2.py:343
+    // self.active_bls_count.value > self.quorum_threshold.value
+    intc_0 // 0
+    bytec 4 // "active_bls_count"
+    app_global_get_ex
+    assert // check self.active_bls_count exists
+    intc_0 // 0
+    bytec 10 // "quorum_threshold"
+    app_global_get_ex
+    assert // check self.quorum_threshold exists
+    >
+    // v2/AlgoPayOracleV2.py:342-344
+    // assert (
+    //     self.active_bls_count.value > self.quorum_threshold.value
+    // ), "would drop below quorum threshold"
+    assert // would drop below quorum threshold
+
+revoke_oracle_after_if_else@4:
+    // v2/AlgoPayOracleV2.py:345
+    // assert self.active_bls_count.value > UInt64(0), "active_bls_count underflow"
+    intc_0 // 0
+    bytec 4 // "active_bls_count"
+    app_global_get_ex
+    assert // check self.active_bls_count exists
+    dup
+    assert // active_bls_count underflow
+    // v2/AlgoPayOracleV2.py:346
+    // self.active_bls_count.value -= UInt64(1)
+    intc_1 // 1
+    -
+    bytec 4 // "active_bls_count"
+    swap
+    app_global_put
+
+revoke_oracle_after_if_else@5:
+    // v2/AlgoPayOracleV2.py:352
     // bls_index=rec.bls_index,
-    dig 1
+    swap
+    dup
     extract 2 2
-    // contracts/v2/AlgoPayOracleV2.py:237
+    // v2/AlgoPayOracleV2.py:353
     // added_at=rec.added_at,
-    dig 2
+    dig 1
     extract 4 8
-    // contracts/v2/AlgoPayOracleV2.py:238
+    // v2/AlgoPayOracleV2.py:354
     // revoked_at=arc4.UInt64(Global.latest_timestamp),
     global LatestTimestamp
     itob
-    // contracts/v2/AlgoPayOracleV2.py:239
+    // v2/AlgoPayOracleV2.py:355
     // pubkey=rec.pubkey.copy(),
-    dig 4
+    dig 3
     pushint 20
     extract_uint16
-    dig 5
+    dig 4
     len
-    uncover 6
+    uncover 5
     cover 2
     substring3
-    // contracts/v2/AlgoPayOracleV2.py:233-240
+    // v2/AlgoPayOracleV2.py:349-356
     // updated = OracleRecord(
     //     scheme_id=rec.scheme_id,
     //     status=arc4.UInt8(ORACLE_REVOKED),
@@ -666,10 +1580,10 @@ revoke_oracle:
     //     pubkey=rec.pubkey.copy(),
     // )
     uncover 4
-    // contracts/v2/AlgoPayOracleV2.py:235
+    // v2/AlgoPayOracleV2.py:351
     // status=arc4.UInt8(ORACLE_REVOKED),
     pushbytes 0x02
-    // contracts/v2/AlgoPayOracleV2.py:233-240
+    // v2/AlgoPayOracleV2.py:349-356
     // updated = OracleRecord(
     //     scheme_id=rec.scheme_id,
     //     status=arc4.UInt8(ORACLE_REVOKED),
@@ -685,14 +1599,14 @@ revoke_oracle:
     concat
     uncover 2
     concat
-    bytec 12 // 0x0016
+    bytec 14 // 0x0016
     concat
     swap
     concat
-    // contracts/v2/AlgoPayOracleV2.py:241
+    // v2/AlgoPayOracleV2.py:357
     // op.Box.put(box_key, updated.copy().bytes)
     box_put
-    // contracts/v2/AlgoPayOracleV2.py:242
+    // v2/AlgoPayOracleV2.py:358
     // self.active_oracle_count.value -= UInt64(1)
     intc_0 // 0
     bytec_1 // "active_oracle_count"
@@ -703,7 +1617,7 @@ revoke_oracle:
     bytec_1 // "active_oracle_count"
     swap
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:223
+    // v2/AlgoPayOracleV2.py:330
     // @arc4.abimethod
     intc_1 // 1
     return
@@ -711,7 +1625,7 @@ revoke_oracle:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.delete_revoked_oracle[routing]() -> void:
 delete_revoked_oracle:
-    // contracts/v2/AlgoPayOracleV2.py:244
+    // v2/AlgoPayOracleV2.py:360
     // @arc4.abimethod
     txna ApplicationArgs 1
     dup
@@ -719,46 +1633,46 @@ delete_revoked_oracle:
     intc_2 // 32
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
-    // contracts/v2/AlgoPayOracleV2.py:246
+    // v2/AlgoPayOracleV2.py:362
     // self._assert_admin()
     callsub _assert_admin
-    // contracts/v2/AlgoPayOracleV2.py:101
+    // v2/AlgoPayOracleV2.py:108
     // return Bytes(ORACLE_BOX_PREFIX) + oracle_key_id
     bytec 5 // 0x6f3a
     swap
     concat
     dup
-    // contracts/v2/AlgoPayOracleV2.py:248
+    // v2/AlgoPayOracleV2.py:364
     // raw, exists = op.Box.get(box_key)
     box_get
     swap
     dup
     cover 2
     cover 3
-    // contracts/v2/AlgoPayOracleV2.py:249
+    // v2/AlgoPayOracleV2.py:365
     // assert exists, "oracle not found"
     assert // oracle not found
-    // contracts/v2/AlgoPayOracleV2.py:252
+    // v2/AlgoPayOracleV2.py:368
     // assert rec.status.as_uint64() == UInt64(ORACLE_REVOKED), "oracle must be revoked first"
     intc_1 // 1
     getbyte
-    intc_3 // 2
+    pushint 2
     ==
     assert // oracle must be revoked first
-    // contracts/v2/AlgoPayOracleV2.py:254
+    // v2/AlgoPayOracleV2.py:370
     // if self.paused.value == UInt64(0):
     intc_0 // 0
-    bytec_3 // "paused"
+    bytec_2 // "paused"
     app_global_get_ex
     assert // check self.paused exists
     bnz delete_revoked_oracle_after_if_else@3
-    // contracts/v2/AlgoPayOracleV2.py:255
+    // v2/AlgoPayOracleV2.py:371
     // assert Global.latest_timestamp >= rec.revoked_at.as_uint64() + UInt64(
     global LatestTimestamp
     dig 2
     pushint 12
     extract_uint64
-    // contracts/v2/AlgoPayOracleV2.py:255-257
+    // v2/AlgoPayOracleV2.py:371-373
     // assert Global.latest_timestamp >= rec.revoked_at.as_uint64() + UInt64(
     //     REVOCATION_AUDIT_SECS
     // ), "revocation audit window active"
@@ -768,24 +1682,59 @@ delete_revoked_oracle:
     assert // revocation audit window active
 
 delete_revoked_oracle_after_if_else@3:
-    // contracts/v2/AlgoPayOracleV2.py:259
+    // v2/AlgoPayOracleV2.py:375
     // deleted = op.Box.delete(box_key)
     box_del
-    // contracts/v2/AlgoPayOracleV2.py:260
+    // v2/AlgoPayOracleV2.py:376
     // assert deleted, "oracle delete failed"
     assert // oracle delete failed
-    // contracts/v2/AlgoPayOracleV2.py:261
+    // v2/AlgoPayOracleV2.py:377
+    // if rec.scheme_id.as_uint64() == UInt64(SCHEME_BLS_QUORUM):
+    dup
+    intc_0 // 0
+    getbyte
+    intc_3 // 3
+    ==
+    bz delete_revoked_oracle_after_if_else@5
+    // v2/AlgoPayOracleV2.py:378
+    // idx = rec.bls_index.as_uint64()
+    dup
+    pushint 2
+    extract_uint16
+    // v2/AlgoPayOracleV2.py:379
+    // assert idx < UInt64(BLS_MAX_SIGNERS), "invalid bls_index"
+    dup
+    pushint 64
+    <
+    assert // invalid bls_index
+    // v2/AlgoPayOracleV2.py:380
+    // self.bls_occupied_mask.value = self.bls_occupied_mask.value & (~(UInt64(1) << idx))
+    intc_0 // 0
+    bytec 7 // "bls_occupied_mask"
+    app_global_get_ex
+    assert // check self.bls_occupied_mask exists
+    intc_1 // 1
+    uncover 2
+    shl
+    ~
+    &
+    bytec 7 // "bls_occupied_mask"
+    swap
+    app_global_put
+
+delete_revoked_oracle_after_if_else@5:
+    // v2/AlgoPayOracleV2.py:381
     // self.oracle_count.value -= UInt64(1)
     intc_0 // 0
-    bytec_2 // "oracle_count"
+    bytec_3 // "oracle_count"
     app_global_get_ex
     assert // check self.oracle_count exists
     intc_1 // 1
     -
-    bytec_2 // "oracle_count"
+    bytec_3 // "oracle_count"
     swap
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:244
+    // v2/AlgoPayOracleV2.py:360
     // @arc4.abimethod
     intc_1 // 1
     return
@@ -793,7 +1742,7 @@ delete_revoked_oracle_after_if_else@3:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.is_oracle_active[routing]() -> void:
 is_oracle_active:
-    // contracts/v2/AlgoPayOracleV2.py:263
+    // v2/AlgoPayOracleV2.py:383
     // @arc4.abimethod(readonly=True)
     txna ApplicationArgs 1
     dup
@@ -801,24 +1750,24 @@ is_oracle_active:
     intc_2 // 32
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
-    // contracts/v2/AlgoPayOracleV2.py:101
+    // v2/AlgoPayOracleV2.py:108
     // return Bytes(ORACLE_BOX_PREFIX) + oracle_key_id
     bytec 5 // 0x6f3a
     swap
     concat
-    // contracts/v2/AlgoPayOracleV2.py:266
+    // v2/AlgoPayOracleV2.py:386
     // raw, exists = op.Box.get(box_key)
     box_get
-    // contracts/v2/AlgoPayOracleV2.py:267
+    // v2/AlgoPayOracleV2.py:387
     // if not exists:
     bnz is_oracle_active_after_if_else@3
     pop
-    // contracts/v2/AlgoPayOracleV2.py:268
+    // v2/AlgoPayOracleV2.py:388
     // return arc4.Bool(False)
     bytec 8 // 0x00
 
 is_oracle_active_after_inlined_v2.AlgoPayOracleV2.AlgoPayOracleV2.is_oracle_active@4:
-    // contracts/v2/AlgoPayOracleV2.py:263
+    // v2/AlgoPayOracleV2.py:383
     // @arc4.abimethod(readonly=True)
     bytec_0 // 0x151f7c75
     swap
@@ -828,7 +1777,7 @@ is_oracle_active_after_inlined_v2.AlgoPayOracleV2.AlgoPayOracleV2.is_oracle_acti
     return
 
 is_oracle_active_after_if_else@3:
-    // contracts/v2/AlgoPayOracleV2.py:270
+    // v2/AlgoPayOracleV2.py:390
     // return arc4.Bool(rec.status.as_uint64() == UInt64(ORACLE_ACTIVE))
     intc_1 // 1
     getbyte
@@ -838,7 +1787,7 @@ is_oracle_active_after_if_else@3:
     intc_0 // 0
     uncover 2
     setbit
-    // contracts/v2/AlgoPayOracleV2.py:263
+    // v2/AlgoPayOracleV2.py:383
     // @arc4.abimethod(readonly=True)
     b is_oracle_active_after_inlined_v2.AlgoPayOracleV2.AlgoPayOracleV2.is_oracle_active@4
 
@@ -847,20 +1796,20 @@ is_oracle_active_after_if_else@3:
 set_policy:
     pushbytes ""
     dup
-    // contracts/v2/AlgoPayOracleV2.py:272-273
+    // v2/AlgoPayOracleV2.py:392-393
     // # ── Policies ──────────────────────────────────────────────────────────────
     // @arc4.abimethod
     txna ApplicationArgs 1
     dup
     len
-    pushint 3
+    intc_3 // 3
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 3>
     txna ApplicationArgs 2
     dupn 2
     intc_0 // 0
     extract_uint16 // on error: invalid array length header
-    intc_3 // 2
+    pushint 2
     +
     swap
     len
@@ -872,31 +1821,31 @@ set_policy:
     pushint 42
     ==
     assert // invalid number of bytes for v2.types.PaymentPolicy
-    // contracts/v2/AlgoPayOracleV2.py:280
+    // v2/AlgoPayOracleV2.py:400
     // self._assert_admin()
     callsub _assert_admin
-    // contracts/v2/AlgoPayOracleV2.py:281
+    // v2/AlgoPayOracleV2.py:401
     // validate_optional_mbr_payment()
     callsub validate_optional_mbr_payment
-    // contracts/v2/AlgoPayOracleV2.py:80
+    // v2/AlgoPayOracleV2.py:87
     // for i in urange(CURRENCY_BYTES):
     intc_0 // 0
 
 set_policy_for_header@5:
-    // contracts/v2/AlgoPayOracleV2.py:80
+    // v2/AlgoPayOracleV2.py:87
     // for i in urange(CURRENCY_BYTES):
     dup
-    pushint 3
+    intc_3 // 3
     <
     bz set_policy_after_for@11
-    // contracts/v2/AlgoPayOracleV2.py:81
+    // v2/AlgoPayOracleV2.py:88
     // b = op.getbyte(currency, i)
     dig 3
     dig 1
     getbyte
     dup
     bury 7
-    // contracts/v2/AlgoPayOracleV2.py:82
+    // v2/AlgoPayOracleV2.py:89
     // assert b >= UInt64(65) and b <= UInt64(90), "currency must be uppercase ASCII"
     pushint 65
     >=
@@ -908,10 +1857,10 @@ set_policy_for_header@5:
     intc_1 // 1
 
 set_policy_bool_merge@10:
-    // contracts/v2/AlgoPayOracleV2.py:82
+    // v2/AlgoPayOracleV2.py:89
     // assert b >= UInt64(65) and b <= UInt64(90), "currency must be uppercase ASCII"
     assert // currency must be uppercase ASCII
-    // contracts/v2/AlgoPayOracleV2.py:80
+    // v2/AlgoPayOracleV2.py:87
     // for i in urange(CURRENCY_BYTES):
     intc_1 // 1
     +
@@ -923,62 +1872,62 @@ set_policy_bool_false@9:
 
 set_policy_after_for@11:
     pop
-    // contracts/v2/AlgoPayOracleV2.py:284
+    // v2/AlgoPayOracleV2.py:404
     // action_bytes = action.native.bytes
     swap
     extract 2 0
     dup
-    // contracts/v2/AlgoPayOracleV2.py:285
+    // v2/AlgoPayOracleV2.py:405
     // assert action_bytes.length > UInt64(0), "action cannot be empty"
     len
     dup
     assert // action cannot be empty
-    // contracts/v2/AlgoPayOracleV2.py:286
+    // v2/AlgoPayOracleV2.py:406
     // assert action_bytes.length <= UInt64(MAX_ACTION_BYTES), "action too long"
     pushint 64
     <=
     assert // action too long
-    // contracts/v2/AlgoPayOracleV2.py:287
+    // v2/AlgoPayOracleV2.py:407
     // assert policy.max_ttl_secs.as_uint64() > UInt64(0), "max_ttl_secs must be positive"
     dig 1
     dup
     pushint 16
     extract_uint64
     assert // max_ttl_secs must be positive
-    // contracts/v2/AlgoPayOracleV2.py:288
+    // v2/AlgoPayOracleV2.py:408
     // if policy.max_amount_minor.as_uint64() != UInt64(0):
     pushint 8
     extract_uint64
     dup
     bury 5
     bz set_policy_after_if_else@3
-    // contracts/v2/AlgoPayOracleV2.py:290
+    // v2/AlgoPayOracleV2.py:410
     // policy.max_amount_minor.as_uint64() >= policy.min_amount_minor.as_uint64()
     dig 1
     intc_0 // 0
     extract_uint64
     dig 4
     <=
-    // contracts/v2/AlgoPayOracleV2.py:289-291
+    // v2/AlgoPayOracleV2.py:409-411
     // assert (
     //     policy.max_amount_minor.as_uint64() >= policy.min_amount_minor.as_uint64()
     // ), "max_amount_minor < min_amount_minor"
     assert // max_amount_minor < min_amount_minor
 
 set_policy_after_if_else@3:
-    // contracts/v2/AlgoPayOracleV2.py:106
+    // v2/AlgoPayOracleV2.py:113
     // return Bytes(POLICY_BOX_PREFIX) + currency + op.sha256(action)
-    bytec 11 // 0x703a
+    bytec 17 // 0x703a
     uncover 3
     concat
     swap
     sha256
     concat
-    // contracts/v2/AlgoPayOracleV2.py:293
+    // v2/AlgoPayOracleV2.py:413
     // op.Box.put(_policy_box_key(currency.bytes, action_bytes), policy.copy().bytes)
     swap
     box_put
-    // contracts/v2/AlgoPayOracleV2.py:272-273
+    // v2/AlgoPayOracleV2.py:392-393
     // # ── Policies ──────────────────────────────────────────────────────────────
     // @arc4.abimethod
     intc_1 // 1
@@ -987,29 +1936,29 @@ set_policy_after_if_else@3:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.get_policy[routing]() -> void:
 get_policy:
-    // contracts/v2/AlgoPayOracleV2.py:295
+    // v2/AlgoPayOracleV2.py:415
     // @arc4.abimethod(readonly=True)
     txna ApplicationArgs 1
     dup
     len
-    pushint 3
+    intc_3 // 3
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 3>
     txna ApplicationArgs 2
     dup
     intc_0 // 0
     extract_uint16 // on error: invalid array length header
-    intc_3 // 2
+    pushint 2
     +
     dig 1
     len
     ==
     assert // invalid number of bytes for arc4.dynamic_array<arc4.uint8>
-    // contracts/v2/AlgoPayOracleV2.py:297
+    // v2/AlgoPayOracleV2.py:417
     // return _resolve_policy(currency.bytes, action.native.bytes)
     extract 2 0
     callsub _resolve_policy
-    // contracts/v2/AlgoPayOracleV2.py:295
+    // v2/AlgoPayOracleV2.py:415
     // @arc4.abimethod(readonly=True)
     bytec_0 // 0x151f7c75
     swap
@@ -1021,7 +1970,7 @@ get_policy:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.get_oracle_mbr[routing]() -> void:
 get_oracle_mbr:
-    // contracts/v2/AlgoPayOracleV2.py:299-300
+    // v2/AlgoPayOracleV2.py:419-420
     // # ── MBR Helpers & Treasury Guard ──────────────────────────────────────────
     // @arc4.abimethod(readonly=True)
     txna ApplicationArgs 1
@@ -1030,34 +1979,34 @@ get_oracle_mbr:
     intc_1 // 1
     ==
     assert // invalid number of bytes for arc4.uint8
-    // contracts/v2/AlgoPayOracleV2.py:302
+    // v2/AlgoPayOracleV2.py:422
     // return arc4.UInt64(calc_oracle_mbr_bytes(_expected_pubkey_len(scheme_id.as_uint64())))
     btoi
     callsub _expected_pubkey_len
-    // contracts/v2/crypto.py:137
+    // v2/crypto.py:228
     // UInt64(ORACLE_KEY_LEN) + UInt64(ORACLE_RECORD_HEADER_BYTES) + pubkey_len
     pushint 58
     +
-    // contracts/v2/crypto.py:136
+    // v2/crypto.py:227
     // return UInt64(BOX_BASE_MBR) + UInt64(BOX_BYTE_MBR) * (
     pushint 400
-    // contracts/v2/crypto.py:136-138
+    // v2/crypto.py:227-229
     // return UInt64(BOX_BASE_MBR) + UInt64(BOX_BYTE_MBR) * (
     //     UInt64(ORACLE_KEY_LEN) + UInt64(ORACLE_RECORD_HEADER_BYTES) + pubkey_len
     // )
     *
-    // contracts/v2/crypto.py:136
+    // v2/crypto.py:227
     // return UInt64(BOX_BASE_MBR) + UInt64(BOX_BYTE_MBR) * (
     pushint 2500
-    // contracts/v2/crypto.py:136-138
+    // v2/crypto.py:227-229
     // return UInt64(BOX_BASE_MBR) + UInt64(BOX_BYTE_MBR) * (
     //     UInt64(ORACLE_KEY_LEN) + UInt64(ORACLE_RECORD_HEADER_BYTES) + pubkey_len
     // )
     +
-    // contracts/v2/AlgoPayOracleV2.py:302
+    // v2/AlgoPayOracleV2.py:422
     // return arc4.UInt64(calc_oracle_mbr_bytes(_expected_pubkey_len(scheme_id.as_uint64())))
     itob
-    // contracts/v2/AlgoPayOracleV2.py:299-300
+    // v2/AlgoPayOracleV2.py:419-420
     // # ── MBR Helpers & Treasury Guard ──────────────────────────────────────────
     // @arc4.abimethod(readonly=True)
     bytec_0 // 0x151f7c75
@@ -1070,7 +2019,7 @@ get_oracle_mbr:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.withdraw_excess_mbr[routing]() -> void:
 withdraw_excess_mbr:
-    // contracts/v2/AlgoPayOracleV2.py:312
+    // v2/AlgoPayOracleV2.py:432
     // @arc4.abimethod
     txna ApplicationArgs 1
     dup
@@ -1084,49 +2033,49 @@ withdraw_excess_mbr:
     pushint 8
     ==
     assert // invalid number of bytes for arc4.uint64
-    // contracts/v2/AlgoPayOracleV2.py:314
+    // v2/AlgoPayOracleV2.py:434
     // self._assert_admin()
     callsub _assert_admin
-    // contracts/v2/AlgoPayOracleV2.py:315
+    // v2/AlgoPayOracleV2.py:435
     // assert amount.as_uint64() > UInt64(0), "amount must be positive"
     btoi
     dup
     assert // amount must be positive
-    // contracts/v2/AlgoPayOracleV2.py:316
+    // v2/AlgoPayOracleV2.py:436
     // assert receiver.native != Global.zero_address, "receiver cannot be zero address"
     dig 1
     global ZeroAddress
     !=
     assert // receiver cannot be zero address
-    // contracts/v2/AlgoPayOracleV2.py:318
+    // v2/AlgoPayOracleV2.py:438
     // bal, bal_ok = op.AcctParamsGet.acct_balance(Global.current_application_address)
     global CurrentApplicationAddress
     acct_params_get AcctBalance
-    // contracts/v2/AlgoPayOracleV2.py:319
+    // v2/AlgoPayOracleV2.py:439
     // min_bal, min_ok = op.AcctParamsGet.acct_min_balance(Global.current_application_address)
     global CurrentApplicationAddress
     acct_params_get AcctMinBalance
-    // contracts/v2/AlgoPayOracleV2.py:320
+    // v2/AlgoPayOracleV2.py:440
     // assert bal_ok and min_ok, "app account params unavailable"
     uncover 2
     &&
     assert // app account params unavailable
-    // contracts/v2/AlgoPayOracleV2.py:322
+    // v2/AlgoPayOracleV2.py:442
     // reserved = min_bal + UInt64(SAFETY_BUFFER_MICROALGO)
     pushint 100000
     +
-    // contracts/v2/AlgoPayOracleV2.py:323
+    // v2/AlgoPayOracleV2.py:443
     // assert bal >= reserved, "insufficient excess mbr"
     dup2
     >=
     assert // insufficient excess mbr
-    // contracts/v2/AlgoPayOracleV2.py:324
+    // v2/AlgoPayOracleV2.py:444
     // assert amount.as_uint64() <= bal - reserved, "insufficient excess mbr"
     -
     dig 1
     >=
     assert // insufficient excess mbr
-    // contracts/v2/AlgoPayOracleV2.py:326-332
+    // v2/AlgoPayOracleV2.py:446-452
     // itxn.Payment(
     //     receiver=receiver.native,
     //     amount=amount.as_uint64(),
@@ -1135,25 +2084,25 @@ withdraw_excess_mbr:
     //     rekey_to=Global.zero_address,
     // ).submit()
     itxn_begin
-    // contracts/v2/AlgoPayOracleV2.py:330
+    // v2/AlgoPayOracleV2.py:450
     // close_remainder_to=Global.zero_address,
     global ZeroAddress
-    // contracts/v2/AlgoPayOracleV2.py:331
+    // v2/AlgoPayOracleV2.py:451
     // rekey_to=Global.zero_address,
     dup
     itxn_field RekeyTo
     itxn_field CloseRemainderTo
     itxn_field Amount
     itxn_field Receiver
-    // contracts/v2/AlgoPayOracleV2.py:326
+    // v2/AlgoPayOracleV2.py:446
     // itxn.Payment(
     intc_1 // pay
     itxn_field TypeEnum
-    // contracts/v2/AlgoPayOracleV2.py:329
+    // v2/AlgoPayOracleV2.py:449
     // fee=0,
     intc_0 // 0
     itxn_field Fee
-    // contracts/v2/AlgoPayOracleV2.py:326-332
+    // v2/AlgoPayOracleV2.py:446-452
     // itxn.Payment(
     //     receiver=receiver.native,
     //     amount=amount.as_uint64(),
@@ -1162,7 +2111,7 @@ withdraw_excess_mbr:
     //     rekey_to=Global.zero_address,
     // ).submit()
     itxn_submit
-    // contracts/v2/AlgoPayOracleV2.py:312
+    // v2/AlgoPayOracleV2.py:432
     // @arc4.abimethod
     intc_1 // 1
     return
@@ -1171,17 +2120,16 @@ withdraw_excess_mbr:
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.verify_payment[routing]() -> void:
 verify_payment:
     intc_0 // 0
-    dupn 2
+    dup
     pushbytes ""
-    dupn 2
-    // contracts/v2/AlgoPayOracleV2.py:334-335
+    // v2/AlgoPayOracleV2.py:454-455
     // # ── APC-2 Verification & Replay-Lock Pruning ──────────────────────────────
     // @arc4.abimethod
     txna ApplicationArgs 1
     dupn 2
     intc_0 // 0
     extract_uint16 // on error: invalid array length header
-    intc_3 // 2
+    pushint 2
     +
     dig 1
     len
@@ -1195,7 +2143,7 @@ verify_payment:
     dup
     intc_0 // 0
     extract_uint16 // on error: invalid array length header
-    intc_3 // 2
+    pushint 2
     +
     dig 1
     len
@@ -1204,41 +2152,46 @@ verify_payment:
     txna ApplicationArgs 3
     dup
     cover 3
+    dup
     len
-    pushint 3
+    intc_3 // 3
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 3>
     txna ApplicationArgs 4
     dup
     cover 4
+    dup
     len
     pushint 8
     ==
     assert // invalid number of bytes for arc4.uint64
     txna ApplicationArgs 5
     dup
-    cover 3
+    cover 5
+    dup
     len
     pushint 8
     ==
     assert // invalid number of bytes for arc4.uint64
     txna ApplicationArgs 6
     dup
-    cover 4
+    cover 6
+    dup
     len
     pushint 8
     ==
     assert // invalid number of bytes for arc4.uint64
     txna ApplicationArgs 7
     dup
-    cover 8
+    cover 12
+    dup
     len
     intc_2 // 32
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
     txna ApplicationArgs 8
     dup
-    cover 7
+    cover 8
     dup
     len
     intc_2 // 32
@@ -1246,85 +2199,75 @@ verify_payment:
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
     txna ApplicationArgs 9
     dup
-    cover 7
+    cover 9
     dup
     intc_0 // 0
     extract_uint16 // on error: invalid array length header
-    intc_3 // 2
+    pushint 2
     +
-    swap
+    dig 1
     len
     ==
     assert // invalid number of bytes for arc4.dynamic_array<arc4.uint8>
-    // contracts/v2/AlgoPayOracleV2.py:349
+    // v2/AlgoPayOracleV2.py:469
     // assert self.paused.value == UInt64(0), "contract paused"
     intc_0 // 0
-    bytec_3 // "paused"
+    bytec_2 // "paused"
     app_global_get_ex
     assert // check self.paused exists
     !
     assert // contract paused
-    // contracts/v2/AlgoPayOracleV2.py:351
+    // v2/AlgoPayOracleV2.py:471
     // canon_bytes = canonical_id.native.bytes
-    uncover 2
+    uncover 8
     extract 2 0
-    dup
-    cover 3
-    // contracts/v2/AlgoPayOracleV2.py:352
+    // v2/AlgoPayOracleV2.py:472
     // assert canon_bytes.length > UInt64(0), "canonical_id cannot be empty"
+    dup
     len
     dup
-    cover 4
-    dup
     assert // canonical_id cannot be empty
-    // contracts/v2/AlgoPayOracleV2.py:353
+    // v2/AlgoPayOracleV2.py:473
     // assert canon_bytes.length <= UInt64(MAX_CANONICAL_ID_BYTES), "canonical_id too long"
-    pushint 128
+    intc 4 // 128
     <=
     assert // canonical_id too long
-    // contracts/v2/AlgoPayOracleV2.py:355
+    // v2/AlgoPayOracleV2.py:475
     // action_bytes = action.native.bytes
-    swap
+    uncover 8
     extract 2 0
-    dup
-    cover 2
-    // contracts/v2/AlgoPayOracleV2.py:356
+    // v2/AlgoPayOracleV2.py:476
     // assert action_bytes.length > UInt64(0), "action cannot be empty"
     dup
     len
     dup
-    cover 4
-    dup
     assert // action cannot be empty
-    // contracts/v2/AlgoPayOracleV2.py:357
+    // v2/AlgoPayOracleV2.py:477
     // assert action_bytes.length <= UInt64(MAX_ACTION_BYTES), "action too long"
     pushint 64
     <=
     assert // action too long
-    // contracts/v2/AlgoPayOracleV2.py:358
+    // v2/AlgoPayOracleV2.py:478
     // assert action_bytes != Bytes(WILDCARD_ACTION), "wildcard action reserved"
+    dup
     pushbytes 0x2a
     !=
     assert // wildcard action reserved
-    // contracts/v2/AlgoPayOracleV2.py:360
+    // v2/AlgoPayOracleV2.py:480
     // validate_optional_mbr_payment()
     callsub validate_optional_mbr_payment
-    // contracts/v2/AlgoPayOracleV2.py:101
+    // v2/AlgoPayOracleV2.py:108
     // return Bytes(ORACLE_BOX_PREFIX) + oracle_key_id
     bytec 5 // 0x6f3a
-    swap
+    uncover 4
     concat
-    // contracts/v2/AlgoPayOracleV2.py:362
+    // v2/AlgoPayOracleV2.py:482
     // oracle_raw, oracle_exists = op.Box.get(_oracle_box_key(oracle_key_id.bytes))
     box_get
-    swap
-    dup
-    cover 2
-    cover 11
-    // contracts/v2/AlgoPayOracleV2.py:363
+    // v2/AlgoPayOracleV2.py:483
     // assert oracle_exists, "oracle not found"
     assert // oracle not found
-    // contracts/v2/AlgoPayOracleV2.py:365-366
+    // v2/AlgoPayOracleV2.py:485-486
     // # Strict revocation: never accept proofs from non-ACTIVE oracles, even if backdated.
     // assert oracle.status.as_uint64() == UInt64(ORACLE_ACTIVE), "oracle not active"
     dup
@@ -1333,475 +2276,156 @@ verify_payment:
     intc_1 // 1
     ==
     assert // oracle not active
-    // contracts/v2/AlgoPayOracleV2.py:368
+    // v2/AlgoPayOracleV2.py:488
     // scheme_id = oracle.scheme_id.as_uint64()
     dup
     extract 0 1
-    cover 4
+    cover 10
+    dup
     intc_0 // 0
     getbyte
     dup
-    // contracts/v2/crypto.py:144
-    // if scheme_id == UInt64(SCHEME_ED25519):
-    intc_1 // 1
-    ==
+    cover 10
+    // v2/AlgoPayOracleV2.py:489
+    // ensure_budget(budget_for_scheme(scheme_id), fee_source=OpUpFeeSource.GroupCredit)
     dup
-    cover 8
-    bz verify_payment_after_if_else@49
-    // contracts/v2/crypto.py:145
-    // return UInt64(BUDGET_ED25519)
-    pushint 2200
-
-verify_payment_after_inlined_v2.crypto.budget_for_scheme@54:
-    pushint 10
-    +
-
-verify_payment_while_top@56:
-    dup
-    global OpcodeBudget
-    >
-    bz verify_payment_after_while@61
-    itxn_begin
-    pushint 6 // appl
-    itxn_field TypeEnum
-    pushint 5 // DeleteApplication
-    itxn_field OnCompletion
-    bytec 13 // 0x068101
-    itxn_field ApprovalProgram
-    bytec 13 // 0x068101
-    itxn_field ClearStateProgram
+    callsub budget_for_scheme
     intc_0 // 0
-    itxn_field Fee
-    itxn_submit
-    b verify_payment_while_top@56
-
-verify_payment_after_while@61:
-    pop
-    // contracts/v2/AlgoPayOracleV2.py:371
-    // policy = _resolve_policy(currency.bytes, action_bytes)
-    dig 9
-    dig 2
-    callsub _resolve_policy
-    dup
-    cover 2
-    // contracts/v2/AlgoPayOracleV2.py:372
-    // assert policy.enabled.native, "policy disabled"
-    dup
-    pushint 328
-    getbit
-    bytec 8 // 0x00
-    intc_0 // 0
-    uncover 2
-    setbit
-    intc_0 // 0
-    getbit
-    assert // policy disabled
-    // contracts/v2/AlgoPayOracleV2.py:374
+    callsub ensure_budget
+    // v2/AlgoPayOracleV2.py:491
     // amt = amount_minor.as_uint64()
-    dig 13
+    uncover 8
     btoi
-    dup
-    cover 4
-    // contracts/v2/AlgoPayOracleV2.py:375
-    // assert amt >= policy.min_amount_minor.as_uint64(), "amount below minimum"
-    dig 1
-    intc_0 // 0
-    extract_uint64
-    >=
-    assert // amount below minimum
-    // contracts/v2/AlgoPayOracleV2.py:376
-    // max_amt = policy.max_amount_minor.as_uint64()
-    pushint 8
-    extract_uint64
-    dup
-    bury 24
-    // contracts/v2/AlgoPayOracleV2.py:377
-    // if max_amt != UInt64(0):
-    bz verify_payment_after_if_else@3
-    // contracts/v2/AlgoPayOracleV2.py:378
-    // assert amt <= max_amt, "amount above maximum"
-    dig 2
-    dig 23
-    <=
-    assert // amount above maximum
-
-verify_payment_after_if_else@3:
-    // contracts/v2/AlgoPayOracleV2.py:380
-    // mask = policy.allowed_scheme_mask.as_uint64()
-    dig 1
-    intc_2 // 32
-    getbyte
-    swap
-    // contracts/v2/crypto.py:129
-    // assert scheme_id >= UInt64(1) and scheme_id <= UInt64(64), "invalid scheme_id"
-    dup
-    bz verify_payment_bool_false@44
-    dup
-    pushint 64
-    <=
-    bz verify_payment_bool_false@44
-    intc_1 // 1
-
-verify_payment_bool_merge@45:
-    // contracts/v2/crypto.py:129
-    // assert scheme_id >= UInt64(1) and scheme_id <= UInt64(64), "invalid scheme_id"
-    assert // invalid scheme_id
-    // contracts/v2/crypto.py:130
-    // return UInt64(1) << (scheme_id - UInt64(1))
-    dup
-    intc_1 // 1
-    -
-    intc_1 // 1
-    swap
-    shl
-    // contracts/v2/AlgoPayOracleV2.py:381
-    // assert (mask & scheme_bit(scheme_id)) != UInt64(0), "scheme not allowed"
-    uncover 2
-    &
-    assert // scheme not allowed
-    // contracts/v2/AlgoPayOracleV2.py:382
-    // threshold = policy.hybrid_threshold_minor.as_uint64()
-    dig 1
-    pushint 33
-    extract_uint64
-    dup
-    bury 23
-    // contracts/v2/AlgoPayOracleV2.py:383
-    // if threshold > UInt64(0) and amt >= threshold:
-    bz verify_payment_after_if_else@10
-    dig 2
-    dig 22
-    >=
-    bz verify_payment_after_if_else@10
-    // contracts/v2/AlgoPayOracleV2.py:385
-    // scheme_id == UInt64(SCHEME_HYBRID) or scheme_id == UInt64(SCHEME_BLS_QUORUM)
-    dup
-    pushint 4
-    ==
-    bnz verify_payment_bool_true@7
-    dup
-    pushint 3
-    ==
-    bz verify_payment_bool_false@8
-
-verify_payment_bool_true@7:
-    intc_1 // 1
-
-verify_payment_bool_merge@9:
-    // contracts/v2/AlgoPayOracleV2.py:384-386
-    // assert (
-    //     scheme_id == UInt64(SCHEME_HYBRID) or scheme_id == UInt64(SCHEME_BLS_QUORUM)
-    // ), "hybrid or quorum scheme required"
-    assert // hybrid or quorum scheme required
-
-verify_payment_after_if_else@10:
-    // contracts/v2/AlgoPayOracleV2.py:388
+    // v2/AlgoPayOracleV2.py:492
     // ts = timestamp.as_uint64()
-    dig 8
+    uncover 8
     btoi
-    dup
-    cover 2
-    // contracts/v2/AlgoPayOracleV2.py:389
+    // v2/AlgoPayOracleV2.py:493
     // exp = expires_at.as_uint64()
-    dig 12
+    uncover 8
     btoi
-    swap
-    // contracts/v2/AlgoPayOracleV2.py:390
+    // v2/AlgoPayOracleV2.py:494
     // now = Global.latest_timestamp
     global LatestTimestamp
-    dup
-    cover 5
-    // contracts/v2/AlgoPayOracleV2.py:391
-    // if ts > now:
-    >
-    bz verify_payment_after_if_else@12
-    // contracts/v2/AlgoPayOracleV2.py:392
-    // assert ts - now <= UInt64(CLOCK_SKEW_SECS), "timestamp too far in future"
-    dig 2
-    dig 4
-    -
-    pushint 30
-    <=
-    assert // timestamp too far in future
-
-verify_payment_after_if_else@12:
-    // contracts/v2/AlgoPayOracleV2.py:393
-    // assert exp > ts, "expires_at must exceed timestamp"
-    dupn 2
-    uncover 4
-    dup
-    cover 3
-    >
-    assert // expires_at must exceed timestamp
-    // contracts/v2/AlgoPayOracleV2.py:394
-    // assert exp - ts <= policy.max_ttl_secs.as_uint64(), "ttl exceeds policy max"
-    dup
-    dig 2
-    -
+    // v2/AlgoPayOracleV2.py:495-503
+    // prunable_after = self._enforce_policy_and_time(
+    //     currency.bytes,
+    //     action_bytes,
+    //     scheme_id,
+    //     amt,
+    //     ts,
+    //     exp,
+    //     now,
+    // )
+    dig 10
+    dig 7
     dig 6
-    pushint 16
-    extract_uint64
-    <=
-    assert // ttl exceeds policy max
-    // contracts/v2/AlgoPayOracleV2.py:395
-    // assert now <= exp, "proof expired"
-    dig 4
-    dig 1
-    <=
-    assert // proof expired
-    // contracts/v2/AlgoPayOracleV2.py:397
+    dig 6
+    dig 6
+    dig 6
+    uncover 6
+    callsub _enforce_policy_and_time
+    cover 11
+    // v2/AlgoPayOracleV2.py:505
     // lock_hash = op.sha256(canon_bytes)
-    uncover 9
-    dup
+    dig 6
     sha256
-    // contracts/v2/AlgoPayOracleV2.py:398
+    // v2/AlgoPayOracleV2.py:506
     // lock_key = Bytes(LOCK_BOX_PREFIX) + lock_hash
-    bytec 10 // 0x723a
+    bytec 12 // 0x723a
     swap
     concat
     dup
-    cover 8
-    // contracts/v2/AlgoPayOracleV2.py:399
+    cover 12
+    // v2/AlgoPayOracleV2.py:507
     // existing_lock, already_processed = op.Box.get(lock_key)
     box_len
     bury 1
-    // contracts/v2/AlgoPayOracleV2.py:400
+    // v2/AlgoPayOracleV2.py:508
     // assert not already_processed, "payment already processed"
     !
     assert // payment already processed
-    // contracts/v2/AlgoPayOracleV2.py:403
+    // v2/AlgoPayOracleV2.py:511
     // Global.genesis_hash,
     global GenesisHash
-    // contracts/v2/AlgoPayOracleV2.py:404
+    // v2/AlgoPayOracleV2.py:512
     // Global.current_application_id.id,
     global CurrentApplicationID
-    // contracts/v2/crypto.py:59
-    // scheme_byte = op.extract(op.itob(scheme_id), 7, 1)
-    dig 6
-    itob
-    extract 7 1
-    // contracts/v2/crypto.py:60
-    // canon_len = op.extract(op.itob(canonical_id.length), 6, 2)
-    uncover 15
-    itob
-    extract 6 2
-    // contracts/v2/crypto.py:61
-    // action_len = op.extract(op.itob(action.length), 6, 2)
-    uncover 14
-    itob
-    extract 6 2
-    // contracts/v2/crypto.py:64
-    // Bytes(APC2_DOMAIN)
-    pushbytes 0x416c676f5061793a415043323a
-    // contracts/v2/crypto.py:64-65
-    // Bytes(APC2_DOMAIN)
-    // + genesis_hash
-    uncover 5
-    concat
-    // contracts/v2/crypto.py:66
-    // + op.itob(app_id)
-    uncover 4
-    itob
-    // contracts/v2/crypto.py:64-66
-    // Bytes(APC2_DOMAIN)
-    // + genesis_hash
-    // + op.itob(app_id)
-    concat
-    // contracts/v2/crypto.py:64-67
-    // Bytes(APC2_DOMAIN)
-    // + genesis_hash
-    // + op.itob(app_id)
-    // + scheme_byte
-    uncover 3
-    concat
-    // contracts/v2/crypto.py:64-68
-    // Bytes(APC2_DOMAIN)
-    // + genesis_hash
-    // + op.itob(app_id)
-    // + scheme_byte
-    // + canon_len
-    uncover 2
-    concat
-    // contracts/v2/crypto.py:64-69
-    // Bytes(APC2_DOMAIN)
-    // + genesis_hash
-    // + op.itob(app_id)
-    // + scheme_byte
-    // + canon_len
-    // + canonical_id
-    uncover 2
-    concat
-    // contracts/v2/crypto.py:64-70
-    // Bytes(APC2_DOMAIN)
-    // + genesis_hash
-    // + op.itob(app_id)
-    // + scheme_byte
-    // + canon_len
-    // + canonical_id
-    // + action_len
-    swap
-    concat
-    // contracts/v2/crypto.py:64-71
-    // Bytes(APC2_DOMAIN)
-    // + genesis_hash
-    // + op.itob(app_id)
-    // + scheme_byte
-    // + canon_len
-    // + canonical_id
-    // + action_len
-    // + action
+    // v2/AlgoPayOracleV2.py:510-521
+    // digest = build_apc2_digest(
+    //     Global.genesis_hash,
+    //     Global.current_application_id.id,
+    //     scheme_id,
+    //     canon_bytes,
+    //     action_bytes,
+    //     currency.bytes,
+    //     amt,
+    //     ts,
+    //     exp,
+    //     metadata_hash.bytes,
+    // )
+    dig 5
     uncover 9
-    concat
-    // contracts/v2/crypto.py:64-72
-    // Bytes(APC2_DOMAIN)
-    // + genesis_hash
-    // + op.itob(app_id)
-    // + scheme_byte
-    // + canon_len
-    // + canonical_id
-    // + action_len
-    // + action
-    // + currency
-    dig 13
-    concat
-    // contracts/v2/crypto.py:73
-    // + op.itob(amount_minor)
-    uncover 8
-    itob
-    // contracts/v2/crypto.py:64-73
-    // Bytes(APC2_DOMAIN)
-    // + genesis_hash
-    // + op.itob(app_id)
-    // + scheme_byte
-    // + canon_len
-    // + canonical_id
-    // + action_len
-    // + action
-    // + currency
-    // + op.itob(amount_minor)
-    concat
-    // contracts/v2/crypto.py:74
-    // + op.itob(timestamp)
-    uncover 2
-    itob
-    // contracts/v2/crypto.py:64-74
-    // Bytes(APC2_DOMAIN)
-    // + genesis_hash
-    // + op.itob(app_id)
-    // + scheme_byte
-    // + canon_len
-    // + canonical_id
-    // + action_len
-    // + action
-    // + currency
-    // + op.itob(amount_minor)
-    // + op.itob(timestamp)
-    concat
-    // contracts/v2/crypto.py:75
-    // + op.itob(expires_at)
-    swap
-    itob
-    // contracts/v2/crypto.py:64-75
-    // Bytes(APC2_DOMAIN)
-    // + genesis_hash
-    // + op.itob(app_id)
-    // + scheme_byte
-    // + canon_len
-    // + canonical_id
-    // + action_len
-    // + action
-    // + currency
-    // + op.itob(amount_minor)
-    // + op.itob(timestamp)
-    // + op.itob(expires_at)
-    concat
-    // contracts/v2/crypto.py:64-76
-    // Bytes(APC2_DOMAIN)
-    // + genesis_hash
-    // + op.itob(app_id)
-    // + scheme_byte
-    // + canon_len
-    // + canonical_id
-    // + action_len
-    // + action
-    // + currency
-    // + op.itob(amount_minor)
-    // + op.itob(timestamp)
-    // + op.itob(expires_at)
-    // + metadata_hash
-    dig 16
-    concat
-    // contracts/v2/crypto.py:78
-    // return op.sha256(frame)
-    sha256
-    bury 24
-    // contracts/v2/AlgoPayOracleV2.py:417
-    // oracle.pubkey.native,
+    uncover 9
     uncover 12
-    dup
+    uncover 8
+    uncover 8
+    uncover 8
+    uncover 12
+    callsub build_apc2_digest
+    cover 17
+    // v2/AlgoPayOracleV2.py:525
+    // oracle.pubkey.native,
+    dig 1
     pushint 20
     extract_uint16
-    dig 1
+    dig 2
     len
+    uncover 3
+    cover 2
     substring3
     dup
     cover 3
     extract 2 0
     cover 2
-    // contracts/v2/AlgoPayOracleV2.py:418
+    // v2/AlgoPayOracleV2.py:526
     // signature.native,
-    dig 12
+    swap
     extract 2 0
-    cover 2
-    // contracts/v2/crypto.py:89
+    swap
+    // v2/crypto.py:180
     // if scheme_id == UInt64(SCHEME_ED25519):
-    uncover 10
-    bz verify_payment_after_if_else@21
-    bury 1
-    uncover 3
+    intc_1 // 1
+    ==
+    bz verify_payment_after_if_else@7
+    uncover 2
     pop
-    uncover 10
+    uncover 2
     pop
-    // contracts/v2/crypto.py:90
+    uncover 4
+    pop
+    // v2/crypto.py:181
     // if pubkey.length != UInt64(ED25519_PUBKEY_BYTES):
-    dig 2
+    dig 1
     len
     intc_2 // 32
     !=
-    bz verify_payment_after_if_else@18
-    bury 1
-    bury 1
-    // contracts/v2/crypto.py:91
+    bz verify_payment_after_if_else@4
+    popn 2
+    // v2/crypto.py:182
     // return False
     intc_0 // 0
 
-verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40:
-    // contracts/v2/AlgoPayOracleV2.py:420
+verify_payment_after_inlined_v2.crypto.verify_scheme_signature@26:
+    // v2/AlgoPayOracleV2.py:528
     // assert sig_ok, "invalid oracle signature"
     assert // invalid oracle signature
-    // contracts/v2/AlgoPayOracleV2.py:422
-    // exp_grace = exp + UInt64(GRACE_BUFFER_SECS)
-    pushint 60
-    +
-    // contracts/v2/AlgoPayOracleV2.py:423
-    // min_retain = now + policy.min_lock_retention_secs.as_uint64()
-    uncover 2
-    pushint 24
-    extract_uint64
-    uncover 2
-    +
-    // contracts/v2/AlgoPayOracleV2.py:424
-    // prunable_after = exp_grace if exp_grace >= min_retain else min_retain
-    dup2
-    >=
-    swap
-    cover 2
-    select
-    // contracts/v2/AlgoPayOracleV2.py:425
+    // v2/AlgoPayOracleV2.py:530
     // op.Box.put(lock_key, op.itob(prunable_after))
+    swap
     itob
     box_put
-    // contracts/v2/AlgoPayOracleV2.py:427
+    // v2/AlgoPayOracleV2.py:532
     // self.total_verified.value += UInt64(1)
     intc_0 // 0
     bytec 6 // "total_verified"
@@ -1812,11 +2436,11 @@ verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40:
     bytec 6 // "total_verified"
     swap
     app_global_put
-    // contracts/v2/AlgoPayOracleV2.py:440
+    // v2/AlgoPayOracleV2.py:545
     // signer_bitmask=arc4.UInt64(0),
     intc_0 // 0
     itob
-    // contracts/v2/AlgoPayOracleV2.py:430-441
+    // v2/AlgoPayOracleV2.py:535-546
     // PaymentVerifiedV2(
     //     canonical_id=canonical_id,
     //     action=action,
@@ -1834,16 +2458,16 @@ verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40:
     +
     itob
     extract 6 2
-    pushbytes 0x0068
+    bytec 18 // 0x0068
     swap
+    concat
+    uncover 7
+    concat
+    uncover 6
     concat
     uncover 5
     concat
-    uncover 5
-    concat
-    uncover 3
-    concat
-    uncover 3
+    uncover 4
     concat
     uncover 2
     concat
@@ -1857,7 +2481,7 @@ verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40:
     concat
     swap
     concat
-    // contracts/v2/AlgoPayOracleV2.py:429-442
+    // v2/AlgoPayOracleV2.py:534-547
     // arc4.emit(
     //     PaymentVerifiedV2(
     //         canonical_id=canonical_id,
@@ -1872,236 +2496,231 @@ verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40:
     //         signer_bitmask=arc4.UInt64(0),
     //     )
     // )
-    pushbytes 0x0e78889e // method "PaymentVerifiedV2(string,string,byte[3],uint64,uint64,uint64,uint8,byte[32],byte[32],uint64)"
+    bytec 19 // method "PaymentVerifiedV2(string,string,byte[3],uint64,uint64,uint64,uint8,byte[32],byte[32],uint64)"
     swap
     concat
     log
-    // contracts/v2/AlgoPayOracleV2.py:334-335
+    // v2/AlgoPayOracleV2.py:454-455
     // # ── APC-2 Verification & Replay-Lock Pruning ──────────────────────────────
     // @arc4.abimethod
-    pushbytes 0x151f7c7580
+    bytec 20 // 0x151f7c7580
     log
     intc_1 // 1
     return
 
-verify_payment_after_if_else@18:
-    // contracts/v2/crypto.py:92
+verify_payment_after_if_else@4:
+    // v2/crypto.py:183
     // if signature.length != UInt64(ED25519_SIG_BYTES):
-    dig 1
+    dup
     len
     pushint 64
     !=
-    bz verify_payment_after_if_else@20
-    bury 1
-    bury 1
-    // contracts/v2/crypto.py:93
+    bz verify_payment_after_if_else@6
+    popn 2
+    // v2/crypto.py:184
     // return False
     intc_0 // 0
-    // contracts/v2/AlgoPayOracleV2.py:414-419
+    // v2/AlgoPayOracleV2.py:522-527
     // sig_ok = verify_scheme_signature(
     //     scheme_id,
     //     digest,
     //     oracle.pubkey.native,
     //     signature.native,
     // )
-    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40
+    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@26
 
-verify_payment_after_if_else@20:
-    // contracts/v2/crypto.py:94
+verify_payment_after_if_else@6:
+    // v2/crypto.py:185
     // return op.ed25519verify_bare(digest, signature, pubkey)
-    dig 21
+    dig 14
+    swap
     uncover 2
-    uncover 3
     ed25519verify_bare
-    // contracts/v2/AlgoPayOracleV2.py:414-419
+    // v2/AlgoPayOracleV2.py:522-527
     // sig_ok = verify_scheme_signature(
     //     scheme_id,
     //     digest,
     //     oracle.pubkey.native,
     //     signature.native,
     // )
-    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40
+    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@26
 
-verify_payment_after_if_else@21:
-    // contracts/v2/crypto.py:96
+verify_payment_after_if_else@7:
+    // v2/crypto.py:187
     // if scheme_id == UInt64(SCHEME_FALCON1024):
-    dig 1
-    intc_3 // 2
+    dig 3
+    pushint 2
     ==
-    bz verify_payment_after_if_else@28
-    bury 1
-    uncover 3
+    bz verify_payment_after_if_else@14
+    uncover 2
     pop
-    uncover 10
+    uncover 2
     pop
-    // contracts/v2/crypto.py:97
+    uncover 4
+    pop
+    // v2/crypto.py:188
     // if pubkey.length != UInt64(FALCON1024_PUBKEY_BYTES):
-    dig 2
+    dig 1
     len
-    intc 4 // 1793
+    intc 5 // 1793
     !=
-    bz verify_payment_after_if_else@24
-    bury 1
-    bury 1
-    // contracts/v2/crypto.py:98
+    bz verify_payment_after_if_else@10
+    popn 2
+    // v2/crypto.py:189
     // return False
     intc_0 // 0
-    // contracts/v2/AlgoPayOracleV2.py:414-419
+    // v2/AlgoPayOracleV2.py:522-527
     // sig_ok = verify_scheme_signature(
     //     scheme_id,
     //     digest,
     //     oracle.pubkey.native,
     //     signature.native,
     // )
-    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40
+    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@26
 
-verify_payment_after_if_else@24:
-    // contracts/v2/crypto.py:99
+verify_payment_after_if_else@10:
+    // v2/crypto.py:190
     // if signature.length == UInt64(0) or signature.length > UInt64(FALCON1024_MAX_SIG_BYTES):
-    dig 1
+    dup
     len
     dup
-    bury 18
-    bz verify_payment_if_body@26
-    dig 16
+    bury 17
+    bz verify_payment_if_body@12
+    dig 15
     pushint 1423
     >
-    bz verify_payment_after_if_else@27
+    bz verify_payment_after_if_else@13
 
-verify_payment_if_body@26:
-    bury 1
-    bury 1
-    // contracts/v2/crypto.py:100
+verify_payment_if_body@12:
+    popn 2
+    // v2/crypto.py:191
     // return False
     intc_0 // 0
-    // contracts/v2/AlgoPayOracleV2.py:414-419
+    // v2/AlgoPayOracleV2.py:522-527
     // sig_ok = verify_scheme_signature(
     //     scheme_id,
     //     digest,
     //     oracle.pubkey.native,
     //     signature.native,
     // )
-    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40
+    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@26
 
-verify_payment_after_if_else@27:
-    // contracts/v2/crypto.py:101
+verify_payment_after_if_else@13:
+    // v2/crypto.py:192
     // return op.falcon_verify(digest, signature, pubkey)
-    dig 21
+    dig 14
+    swap
     uncover 2
-    uncover 3
     falcon_verify
-    // contracts/v2/AlgoPayOracleV2.py:414-419
+    // v2/AlgoPayOracleV2.py:522-527
     // sig_ok = verify_scheme_signature(
     //     scheme_id,
     //     digest,
     //     oracle.pubkey.native,
     //     signature.native,
     // )
-    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40
+    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@26
 
-verify_payment_after_if_else@28:
-    // contracts/v2/crypto.py:103
+verify_payment_after_if_else@14:
+    // v2/crypto.py:194
     // if scheme_id == UInt64(SCHEME_HYBRID):
-    swap
+    uncover 3
     pushint 4
     ==
-    bz verify_payment_after_if_else@39
-    // contracts/v2/crypto.py:104
+    bz verify_payment_after_if_else@25
+    // v2/crypto.py:195
     // if pubkey.length != UInt64(HYBRID_PUBKEY_BYTES):
-    uncover 2
+    swap
     len
     pushint 1825
     !=
-    bz verify_payment_after_if_else@31
-    bury 1
-    bury 1
-    uncover 8
+    bz verify_payment_after_if_else@17
+    popn 2
+    uncover 2
     pop
-    // contracts/v2/crypto.py:105
+    // v2/crypto.py:196
     // return False
     intc_0 // 0
-    // contracts/v2/AlgoPayOracleV2.py:414-419
+    // v2/AlgoPayOracleV2.py:522-527
     // sig_ok = verify_scheme_signature(
     //     scheme_id,
     //     digest,
     //     oracle.pubkey.native,
     //     signature.native,
     // )
-    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40
+    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@26
 
-verify_payment_after_if_else@31:
-    // contracts/v2/crypto.py:107
+verify_payment_after_if_else@17:
+    // v2/crypto.py:198
     // signature.length <= UInt64(ED25519_SIG_BYTES)
-    dig 1
+    dup
     len
     dup
     pushint 64
     <=
-    // contracts/v2/crypto.py:107-108
+    // v2/crypto.py:198-199
     // signature.length <= UInt64(ED25519_SIG_BYTES)
     // or signature.length > UInt64(HYBRID_MAX_SIG_BYTES)
-    bnz verify_payment_if_body@33
-    // contracts/v2/crypto.py:108
+    bnz verify_payment_if_body@19
+    // v2/crypto.py:199
     // or signature.length > UInt64(HYBRID_MAX_SIG_BYTES)
     dup
     pushint 1487
     >
-    // contracts/v2/crypto.py:107-108
+    // v2/crypto.py:198-199
     // signature.length <= UInt64(ED25519_SIG_BYTES)
     // or signature.length > UInt64(HYBRID_MAX_SIG_BYTES)
-    bz verify_payment_after_if_else@34
+    bz verify_payment_after_if_else@20
 
-verify_payment_if_body@33:
+verify_payment_if_body@19:
+    popn 3
+    uncover 2
     pop
-    bury 1
-    bury 1
-    uncover 8
-    pop
-    // contracts/v2/crypto.py:110
+    // v2/crypto.py:201
     // return False
     intc_0 // 0
-    // contracts/v2/AlgoPayOracleV2.py:414-419
+    // v2/AlgoPayOracleV2.py:522-527
     // sig_ok = verify_scheme_signature(
     //     scheme_id,
     //     digest,
     //     oracle.pubkey.native,
     //     signature.native,
     // )
-    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40
+    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@26
 
-verify_payment_after_if_else@34:
-    // contracts/v2/crypto.py:111
+verify_payment_after_if_else@20:
+    // v2/crypto.py:202
     // ed_pk = op.extract(pubkey, 0, ED25519_PUBKEY_BYTES)
-    uncover 3
+    uncover 2
     dup
     extract 2 32
-    // contracts/v2/crypto.py:112
+    // v2/crypto.py:203
     // falcon_pk = op.extract(pubkey, ED25519_PUBKEY_BYTES, FALCON1024_PUBKEY_BYTES)
     swap
     pushint 34
-    intc 4 // 1793
+    intc 5 // 1793
     extract3
-    bury 23
-    // contracts/v2/crypto.py:113
+    bury 20
+    // v2/crypto.py:204
     // ed_sig = op.extract(signature, 0, ED25519_SIG_BYTES)
-    uncover 11
+    uncover 5
     extract 2 64
-    // contracts/v2/crypto.py:117
+    // v2/crypto.py:208
     // signature.length - UInt64(ED25519_SIG_BYTES),
     uncover 2
     pushint 64
     -
-    // contracts/v2/crypto.py:114-118
+    // v2/crypto.py:205-209
     // falcon_sig = op.extract(
     //     signature,
     //     UInt64(ED25519_SIG_BYTES),
     //     signature.length - UInt64(ED25519_SIG_BYTES),
     // )
-    uncover 4
-    // contracts/v2/crypto.py:116
+    uncover 3
+    // v2/crypto.py:207
     // UInt64(ED25519_SIG_BYTES),
     pushint 64
-    // contracts/v2/crypto.py:114-118
+    // v2/crypto.py:205-209
     // falcon_sig = op.extract(
     //     signature,
     //     UInt64(ED25519_SIG_BYTES),
@@ -2109,118 +2728,626 @@ verify_payment_after_if_else@34:
     // )
     uncover 2
     extract3
-    bury 20
-    // contracts/v2/crypto.py:119
+    bury 17
+    // v2/crypto.py:210
     // return op.ed25519verify_bare(digest, ed_sig, ed_pk) and op.falcon_verify(
-    dig 21
+    dig 14
     swap
     uncover 2
     ed25519verify_bare
-    // contracts/v2/crypto.py:119-121
+    // v2/crypto.py:210-212
     // return op.ed25519verify_bare(digest, ed_sig, ed_pk) and op.falcon_verify(
     //     digest, falcon_sig, falcon_pk
     // )
-    bz verify_payment_bool_false@37
-    dig 19
-    dig 18
-    dig 20
+    bz verify_payment_bool_false@23
+    dig 12
+    dig 15
+    dig 17
     falcon_verify
-    bz verify_payment_bool_false@37
+    bz verify_payment_bool_false@23
     intc_1 // 1
-    // contracts/v2/AlgoPayOracleV2.py:414-419
+    // v2/AlgoPayOracleV2.py:522-527
     // sig_ok = verify_scheme_signature(
     //     scheme_id,
     //     digest,
     //     oracle.pubkey.native,
     //     signature.native,
     // )
-    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40
+    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@26
 
-verify_payment_bool_false@37:
+verify_payment_bool_false@23:
     intc_0 // 0
-    // contracts/v2/AlgoPayOracleV2.py:414-419
+    // v2/AlgoPayOracleV2.py:522-527
     // sig_ok = verify_scheme_signature(
     //     scheme_id,
     //     digest,
     //     oracle.pubkey.native,
     //     signature.native,
     // )
-    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40
+    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@26
 
-verify_payment_after_if_else@39:
-    bury 1
-    bury 1
-    bury 1
-    uncover 8
+verify_payment_after_if_else@25:
+    popn 3
+    uncover 2
     pop
-    // contracts/v2/crypto.py:123
+    // v2/crypto.py:214
     // return False
     intc_0 // 0
-    // contracts/v2/AlgoPayOracleV2.py:414-419
+    // v2/AlgoPayOracleV2.py:522-527
     // sig_ok = verify_scheme_signature(
     //     scheme_id,
     //     digest,
     //     oracle.pubkey.native,
     //     signature.native,
     // )
-    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@40
+    b verify_payment_after_inlined_v2.crypto.verify_scheme_signature@26
 
-verify_payment_bool_false@8:
+
+// v2.AlgoPayOracleV2.AlgoPayOracleV2.verify_quorum_payment[routing]() -> void:
+verify_quorum_payment:
+    // v2/AlgoPayOracleV2.py:550
+    // @arc4.abimethod
+    txna ApplicationArgs 1
+    dupn 2
     intc_0 // 0
-    b verify_payment_bool_merge@9
-
-verify_payment_bool_false@44:
+    extract_uint16 // on error: invalid array length header
+    pushint 2
+    +
+    dig 1
+    len
+    dup
+    cover 3
+    ==
+    assert // invalid number of bytes for arc4.dynamic_array<arc4.uint8>
+    txna ApplicationArgs 2
+    dup
+    cover 3
+    dup
     intc_0 // 0
-    b verify_payment_bool_merge@45
-
-verify_payment_after_if_else@49:
-    // contracts/v2/crypto.py:146
-    // if scheme_id == UInt64(SCHEME_FALCON1024):
-    dup
-    intc_3 // 2
+    extract_uint16 // on error: invalid array length header
+    pushint 2
+    +
+    dig 1
+    len
     ==
-    bz verify_payment_after_if_else@51
-    // contracts/v2/crypto.py:147
-    // return UInt64(BUDGET_FALCON1024)
-    pushint 2000
-    // contracts/v2/AlgoPayOracleV2.py:369
-    // ensure_budget(budget_for_scheme(scheme_id), fee_source=OpUpFeeSource.GroupCredit)
-    b verify_payment_after_inlined_v2.crypto.budget_for_scheme@54
-
-verify_payment_after_if_else@51:
-    // contracts/v2/crypto.py:148
-    // if scheme_id == UInt64(SCHEME_HYBRID):
+    assert // invalid number of bytes for arc4.dynamic_array<arc4.uint8>
+    txna ApplicationArgs 3
     dup
-    pushint 4
-    ==
-    bz verify_payment_after_if_else@53
-    // contracts/v2/crypto.py:149
-    // return UInt64(BUDGET_HYBRID)
-    pushint 4000
-    // contracts/v2/AlgoPayOracleV2.py:369
-    // ensure_budget(budget_for_scheme(scheme_id), fee_source=OpUpFeeSource.GroupCredit)
-    b verify_payment_after_inlined_v2.crypto.budget_for_scheme@54
-
-verify_payment_after_if_else@53:
-    // contracts/v2/crypto.py:150
-    // if scheme_id == UInt64(SCHEME_BLS_QUORUM):
+    cover 3
     dup
-    pushint 3
+    len
+    intc_3 // 3
     ==
-    assert // unsupported scheme
-    // contracts/v2/crypto.py:151
-    // return UInt64(BUDGET_BLS_QUORUM)
-    pushint 4500
-    // contracts/v2/AlgoPayOracleV2.py:369
-    // ensure_budget(budget_for_scheme(scheme_id), fee_source=OpUpFeeSource.GroupCredit)
-    b verify_payment_after_inlined_v2.crypto.budget_for_scheme@54
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 3>
+    txna ApplicationArgs 4
+    dup
+    cover 5
+    dup
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    txna ApplicationArgs 5
+    dup
+    cover 6
+    dup
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    txna ApplicationArgs 6
+    dup
+    cover 7
+    dup
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    txna ApplicationArgs 7
+    dup
+    cover 7
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    txna ApplicationArgs 8
+    dup
+    cover 9
+    dup
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    txna ApplicationArgs 9
+    dup
+    cover 8
+    dup
+    len
+    pushint 48
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 48>
+    txna ApplicationArgs 10
+    dup
+    cover 9
+    dup
+    intc_0 // 0
+    extract_uint16 // on error: invalid array length header
+    dup
+    cover 10
+    dup
+    intc_2 // 32
+    *
+    pushint 2
+    +
+    uncover 2
+    len
+    ==
+    assert // invalid number of bytes for arc4.dynamic_array<arc4.static_array<arc4.uint8, 32>>
+    // v2/AlgoPayOracleV2.py:565
+    // assert self.paused.value == UInt64(0), "contract paused"
+    intc_0 // 0
+    bytec_2 // "paused"
+    app_global_get_ex
+    assert // check self.paused exists
+    !
+    assert // contract paused
+    // v2/AlgoPayOracleV2.py:566
+    // threshold = self.quorum_threshold.value
+    intc_0 // 0
+    bytec 10 // "quorum_threshold"
+    app_global_get_ex
+    assert // check self.quorum_threshold exists
+    // v2/AlgoPayOracleV2.py:567
+    // assert threshold > UInt64(0), "quorum disabled"
+    dup
+    assert // quorum disabled
+    // v2/AlgoPayOracleV2.py:569
+    // canon_bytes = canonical_id.native.bytes
+    uncover 9
+    extract 2 0
+    dup
+    cover 12
+    // v2/AlgoPayOracleV2.py:570
+    // assert canon_bytes.length > UInt64(0), "canonical_id cannot be empty"
+    dup
+    len
+    dup
+    assert // canonical_id cannot be empty
+    // v2/AlgoPayOracleV2.py:571
+    // assert canon_bytes.length <= UInt64(MAX_CANONICAL_ID_BYTES), "canonical_id too long"
+    intc 4 // 128
+    <=
+    assert // canonical_id too long
+    // v2/AlgoPayOracleV2.py:573
+    // action_bytes = action.native.bytes
+    uncover 9
+    extract 2 0
+    dup
+    cover 12
+    // v2/AlgoPayOracleV2.py:574
+    // assert action_bytes.length > UInt64(0), "action cannot be empty"
+    dup
+    len
+    dup
+    assert // action cannot be empty
+    // v2/AlgoPayOracleV2.py:575
+    // assert action_bytes.length <= UInt64(MAX_ACTION_BYTES), "action too long"
+    pushint 64
+    <=
+    assert // action too long
+    // v2/AlgoPayOracleV2.py:576
+    // assert action_bytes != Bytes(WILDCARD_ACTION), "wildcard action reserved"
+    dup
+    pushbytes 0x2a
+    !=
+    assert // wildcard action reserved
+    // v2/AlgoPayOracleV2.py:578
+    // validate_optional_mbr_payment()
+    callsub validate_optional_mbr_payment
+    // v2/AlgoPayOracleV2.py:580
+    // mask = signer_bitmask.as_uint64()
+    uncover 5
+    btoi
+    dup
+    cover 10
+    // v2/AlgoPayOracleV2.py:581
+    // assert mask != UInt64(0), "empty signer_bitmask"
+    assert // empty signer_bitmask
+    // v2/AlgoPayOracleV2.py:583
+    // assert signer_count >= threshold, "below quorum threshold"
+    dig 3
+    uncover 3
+    >=
+    assert // below quorum threshold
+    // v2/AlgoPayOracleV2.py:584
+    // assert signer_count <= UInt64(BLS_MAX_SIGNERS), "too many signers"
+    uncover 2
+    pushint 64
+    <=
+    assert // too many signers
+    // v2/AlgoPayOracleV2.py:585
+    // assert not is_bls_g1_infinity(agg_sig_g1.bytes), "agg_sig_g1 cannot be infinity"
+    uncover 2
+    callsub is_bls_g1_infinity
+    !
+    assert // agg_sig_g1 cannot be infinity
+    // v2/AlgoPayOracleV2.py:587
+    // ensure_budget(budget_for_scheme(UInt64(SCHEME_BLS_QUORUM)), fee_source=OpUpFeeSource.GroupCredit)
+    intc_3 // 3
+    callsub budget_for_scheme
+    intc_0 // 0
+    callsub ensure_budget
+    // v2/AlgoPayOracleV2.py:589
+    // amt = amount_minor.as_uint64()
+    uncover 4
+    btoi
+    dup
+    cover 9
+    // v2/AlgoPayOracleV2.py:590
+    // ts = timestamp.as_uint64()
+    uncover 4
+    btoi
+    dup
+    cover 9
+    // v2/AlgoPayOracleV2.py:591
+    // exp = expires_at.as_uint64()
+    uncover 4
+    btoi
+    dup
+    cover 9
+    // v2/AlgoPayOracleV2.py:592
+    // now = Global.latest_timestamp
+    global LatestTimestamp
+    // v2/AlgoPayOracleV2.py:593-601
+    // prunable_after = self._enforce_policy_and_time(
+    //     currency.bytes,
+    //     action_bytes,
+    //     UInt64(SCHEME_BLS_QUORUM),
+    //     amt,
+    //     ts,
+    //     exp,
+    //     now,
+    // )
+    uncover 6
+    uncover 5
+    // v2/AlgoPayOracleV2.py:596
+    // UInt64(SCHEME_BLS_QUORUM),
+    intc_3 // 3
+    // v2/AlgoPayOracleV2.py:593-601
+    // prunable_after = self._enforce_policy_and_time(
+    //     currency.bytes,
+    //     action_bytes,
+    //     UInt64(SCHEME_BLS_QUORUM),
+    //     amt,
+    //     ts,
+    //     exp,
+    //     now,
+    // )
+    cover 6
+    cover 6
+    cover 6
+    callsub _enforce_policy_and_time
+    cover 9
+    // v2/AlgoPayOracleV2.py:603
+    // lock_hash = op.sha256(canon_bytes)
+    sha256
+    // v2/AlgoPayOracleV2.py:604
+    // lock_key = Bytes(LOCK_BOX_PREFIX) + lock_hash
+    bytec 12 // 0x723a
+    swap
+    concat
+    dup
+    cover 9
+    // v2/AlgoPayOracleV2.py:605
+    // existing_lock, already_processed = op.Box.get(lock_key)
+    box_len
+    bury 1
+    // v2/AlgoPayOracleV2.py:606
+    // assert not already_processed, "payment already processed"
+    !
+    assert // payment already processed
+    // v2/AlgoPayOracleV2.py:608
+    // seen_mask = UInt64(0)
+    intc_0 // 0
+    // v2/AlgoPayOracleV2.py:609
+    // agg_pk = Bytes(b"")
+    pushbytes 0x
+    cover 21
+    // v2/AlgoPayOracleV2.py:610
+    // for i in urange(signer_count):
+    intc_0 // 0
+
+verify_quorum_payment_for_header@2:
+    // v2/AlgoPayOracleV2.py:610
+    // for i in urange(signer_count):
+    dup
+    dig 4
+    <
+    bz verify_quorum_payment_after_for@8
+    // v2/AlgoPayOracleV2.py:611
+    // kid = signer_key_ids[i].copy()
+    dig 4
+    extract 2 0
+    dig 1
+    dup
+    cover 2
+    intc_2 // 32
+    *
+    intc_2 // 32
+    extract3 // on error: index access is out of bounds
+    // v2/AlgoPayOracleV2.py:108
+    // return Bytes(ORACLE_BOX_PREFIX) + oracle_key_id
+    bytec 5 // 0x6f3a
+    swap
+    concat
+    // v2/AlgoPayOracleV2.py:612
+    // oracle_raw, oracle_exists = op.Box.get(_oracle_box_key(kid.bytes))
+    box_get
+    swap
+    dup
+    cover 2
+    cover 4
+    // v2/AlgoPayOracleV2.py:613
+    // assert oracle_exists, "oracle not found"
+    assert // oracle not found
+    // v2/AlgoPayOracleV2.py:615
+    // assert rec.status.as_uint64() == UInt64(ORACLE_ACTIVE), "oracle not active"
+    dup
+    intc_1 // 1
+    getbyte
+    intc_1 // 1
+    ==
+    assert // oracle not active
+    // v2/AlgoPayOracleV2.py:616
+    // assert rec.scheme_id.as_uint64() == UInt64(SCHEME_BLS_QUORUM), "signer is not BLS oracle"
+    dup
+    intc_0 // 0
+    getbyte
+    intc_3 // 3
+    ==
+    assert // signer is not BLS oracle
+    // v2/AlgoPayOracleV2.py:618
+    // idx = rec.bls_index.as_uint64()
+    pushint 2
+    extract_uint16
+    // v2/AlgoPayOracleV2.py:619
+    // assert idx < UInt64(BLS_MAX_SIGNERS), "invalid bls_index"
+    dup
+    pushint 64
+    <
+    assert // invalid bls_index
+    // v2/AlgoPayOracleV2.py:620
+    // bit = UInt64(1) << idx
+    intc_1 // 1
+    swap
+    shl
+    // v2/AlgoPayOracleV2.py:621
+    // assert (mask & bit) != UInt64(0), "signer bit not set in bitmask"
+    dig 5
+    dig 1
+    &
+    assert // signer bit not set in bitmask
+    // v2/AlgoPayOracleV2.py:622
+    // assert (seen_mask & bit) == UInt64(0), "duplicate signer"
+    uncover 4
+    dup
+    cover 2
+    dig 1
+    &
+    !
+    assert // duplicate signer
+    // v2/AlgoPayOracleV2.py:623
+    // seen_mask = seen_mask | bit
+    |
+    cover 3
+    // v2/AlgoPayOracleV2.py:625
+    // if i == UInt64(0):
+    bnz verify_quorum_payment_else_body@5
+    // v2/AlgoPayOracleV2.py:626
+    // agg_pk = rec.pubkey.native
+    swap
+    dup
+    pushint 20
+    extract_uint16
+    dig 1
+    len
+    substring3
+    extract 2 0
+    bury 23
+
+verify_quorum_payment_after_if_else@6:
+    // v2/AlgoPayOracleV2.py:610
+    // for i in urange(signer_count):
+    intc_1 // 1
+    +
+    b verify_quorum_payment_for_header@2
+
+verify_quorum_payment_else_body@5:
+    // v2/AlgoPayOracleV2.py:628
+    // agg_pk = op.EllipticCurve.add(op.EC.BLS12_381g2, agg_pk, rec.pubkey.native)
+    swap
+    dup
+    pushint 20
+    extract_uint16
+    dig 1
+    len
+    substring3
+    extract 2 0
+    dig 23
+    swap
+    ec_add BLS12_381g2
+    bury 23
+    b verify_quorum_payment_after_if_else@6
+
+verify_quorum_payment_after_for@8:
+    pop
+    uncover 2
+    pop
+    uncover 2
+    pop
+    // v2/AlgoPayOracleV2.py:630
+    // assert seen_mask == mask, "signer_bitmask mismatch"
+    ==
+    assert // signer_bitmask mismatch
+    // v2/AlgoPayOracleV2.py:631
+    // assert not is_bls_g2_infinity(agg_pk), "aggregated pubkey is infinity"
+    dig 17
+    dup
+    callsub is_bls_g2_infinity
+    !
+    assert // aggregated pubkey is infinity
+    // v2/AlgoPayOracleV2.py:634
+    // Global.genesis_hash,
+    global GenesisHash
+    // v2/AlgoPayOracleV2.py:635
+    // Global.current_application_id.id,
+    global CurrentApplicationID
+    // v2/AlgoPayOracleV2.py:636
+    // UInt64(SCHEME_BLS_QUORUM),
+    intc_3 // 3
+    // v2/AlgoPayOracleV2.py:633-644
+    // digest = build_apc2_digest(
+    //     Global.genesis_hash,
+    //     Global.current_application_id.id,
+    //     UInt64(SCHEME_BLS_QUORUM),
+    //     canon_bytes,
+    //     action_bytes,
+    //     currency.bytes,
+    //     amt,
+    //     ts,
+    //     exp,
+    //     metadata_hash.bytes,
+    // )
+    uncover 8
+    uncover 8
+    uncover 13
+    dup
+    cover 7
+    uncover 10
+    uncover 10
+    uncover 10
+    uncover 14
+    dup
+    cover 12
+    callsub build_apc2_digest
+    // v2/AlgoPayOracleV2.py:645-647
+    // assert verify_bls_signature(
+    //     digest, agg_pk, agg_sig_g1.bytes
+    // ), "invalid BLS quorum signature"
+    swap
+    uncover 6
+    callsub verify_bls_signature
+    assert // invalid BLS quorum signature
+    // v2/AlgoPayOracleV2.py:649
+    // op.Box.put(lock_key, op.itob(prunable_after))
+    uncover 3
+    itob
+    uncover 3
+    swap
+    box_put
+    // v2/AlgoPayOracleV2.py:650
+    // self.total_verified.value += UInt64(1)
+    intc_0 // 0
+    bytec 6 // "total_verified"
+    app_global_get_ex
+    assert // check self.total_verified exists
+    intc_1 // 1
+    +
+    bytec 6 // "total_verified"
+    swap
+    app_global_put
+    // v2/AlgoPayOracleV2.py:661
+    // oracle_key_id=Bytes32.from_bytes(op.bzero(UInt64(32))),
+    intc_2 // 32
+    bzero
+    // v2/AlgoPayOracleV2.py:653-664
+    // PaymentVerifiedV2(
+    //     canonical_id=canonical_id,
+    //     action=action,
+    //     currency=currency.copy(),
+    //     amount_minor=amount_minor,
+    //     timestamp=timestamp,
+    //     expires_at=expires_at,
+    //     scheme_id=arc4.UInt8(SCHEME_BLS_QUORUM),
+    //     oracle_key_id=Bytes32.from_bytes(op.bzero(UInt64(32))),
+    //     metadata_hash=metadata_hash.copy(),
+    //     signer_bitmask=signer_bitmask,
+    // )
+    pushint 104
+    uncover 8
+    +
+    itob
+    extract 6 2
+    bytec 18 // 0x0068
+    swap
+    concat
+    uncover 2
+    concat
+    uncover 6
+    concat
+    uncover 5
+    concat
+    uncover 4
+    concat
+    // v2/AlgoPayOracleV2.py:660
+    // scheme_id=arc4.UInt8(SCHEME_BLS_QUORUM),
+    pushbytes 0x03
+    // v2/AlgoPayOracleV2.py:653-664
+    // PaymentVerifiedV2(
+    //     canonical_id=canonical_id,
+    //     action=action,
+    //     currency=currency.copy(),
+    //     amount_minor=amount_minor,
+    //     timestamp=timestamp,
+    //     expires_at=expires_at,
+    //     scheme_id=arc4.UInt8(SCHEME_BLS_QUORUM),
+    //     oracle_key_id=Bytes32.from_bytes(op.bzero(UInt64(32))),
+    //     metadata_hash=metadata_hash.copy(),
+    //     signer_bitmask=signer_bitmask,
+    // )
+    concat
+    swap
+    concat
+    swap
+    concat
+    swap
+    concat
+    uncover 2
+    concat
+    swap
+    concat
+    // v2/AlgoPayOracleV2.py:652-665
+    // arc4.emit(
+    //     PaymentVerifiedV2(
+    //         canonical_id=canonical_id,
+    //         action=action,
+    //         currency=currency.copy(),
+    //         amount_minor=amount_minor,
+    //         timestamp=timestamp,
+    //         expires_at=expires_at,
+    //         scheme_id=arc4.UInt8(SCHEME_BLS_QUORUM),
+    //         oracle_key_id=Bytes32.from_bytes(op.bzero(UInt64(32))),
+    //         metadata_hash=metadata_hash.copy(),
+    //         signer_bitmask=signer_bitmask,
+    //     )
+    // )
+    bytec 19 // method "PaymentVerifiedV2(string,string,byte[3],uint64,uint64,uint64,uint8,byte[32],byte[32],uint64)"
+    swap
+    concat
+    log
+    // v2/AlgoPayOracleV2.py:550
+    // @arc4.abimethod
+    bytec 20 // 0x151f7c7580
+    log
+    intc_1 // 1
+    return
 
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.prune_expired_locks[routing]() -> void:
 prune_expired_locks:
     intc_0 // 0
     dup
-    // contracts/v2/AlgoPayOracleV2.py:445
+    // v2/AlgoPayOracleV2.py:668
     // @arc4.abimethod
     txna ApplicationArgs 1
     dupn 2
@@ -2230,30 +3357,30 @@ prune_expired_locks:
     cover 2
     intc_2 // 32
     *
-    intc_3 // 2
+    pushint 2
     +
     swap
     len
     ==
     assert // invalid number of bytes for arc4.dynamic_array<arc4.static_array<arc4.uint8, 32>>
-    // contracts/v2/AlgoPayOracleV2.py:449
+    // v2/AlgoPayOracleV2.py:672
     // now = Global.latest_timestamp
     global LatestTimestamp
-    // contracts/v2/AlgoPayOracleV2.py:448
+    // v2/AlgoPayOracleV2.py:671
     // deleted = UInt64(0)
     intc_0 // 0
-    // contracts/v2/AlgoPayOracleV2.py:450
+    // v2/AlgoPayOracleV2.py:673
     // for i in urange(lock_hashes.length):
     dup
 
 prune_expired_locks_for_header@2:
-    // contracts/v2/AlgoPayOracleV2.py:450
+    // v2/AlgoPayOracleV2.py:673
     // for i in urange(lock_hashes.length):
     dup
     dig 4
     <
     bz prune_expired_locks_after_for@11
-    // contracts/v2/AlgoPayOracleV2.py:451
+    // v2/AlgoPayOracleV2.py:674
     // lock_hash = lock_hashes[i].copy()
     dig 4
     extract 2 0
@@ -2262,36 +3389,36 @@ prune_expired_locks_for_header@2:
     *
     intc_2 // 32
     extract3 // on error: index access is out of bounds
-    // contracts/v2/AlgoPayOracleV2.py:452
+    // v2/AlgoPayOracleV2.py:675
     // lock_key = Bytes(LOCK_BOX_PREFIX) + lock_hash.bytes
-    bytec 10 // 0x723a
+    bytec 12 // 0x723a
     swap
     concat
     dup
     bury 8
-    // contracts/v2/AlgoPayOracleV2.py:453
+    // v2/AlgoPayOracleV2.py:676
     // raw, exists = op.Box.get(lock_key)
     box_get
     swap
     bury 7
-    // contracts/v2/AlgoPayOracleV2.py:454
+    // v2/AlgoPayOracleV2.py:677
     // if exists:
     bz prune_expired_locks_after_if_else@9
-    // contracts/v2/AlgoPayOracleV2.py:455
+    // v2/AlgoPayOracleV2.py:678
     // prunable_after = op.btoi(raw)
     dig 5
     btoi
-    // contracts/v2/AlgoPayOracleV2.py:456
+    // v2/AlgoPayOracleV2.py:679
     // if now > prunable_after:
     dig 3
     <
     bz prune_expired_locks_after_if_else@9
-    // contracts/v2/AlgoPayOracleV2.py:457
+    // v2/AlgoPayOracleV2.py:680
     // if op.Box.delete(lock_key):
     dig 6
     box_del
     bz prune_expired_locks_after_if_else@9
-    // contracts/v2/AlgoPayOracleV2.py:458
+    // v2/AlgoPayOracleV2.py:681
     // deleted += UInt64(1)
     swap
     intc_1 // 1
@@ -2299,7 +3426,7 @@ prune_expired_locks_for_header@2:
     swap
 
 prune_expired_locks_after_if_else@9:
-    // contracts/v2/AlgoPayOracleV2.py:450
+    // v2/AlgoPayOracleV2.py:673
     // for i in urange(lock_hashes.length):
     intc_1 // 1
     +
@@ -2307,10 +3434,10 @@ prune_expired_locks_after_if_else@9:
 
 prune_expired_locks_after_for@11:
     pop
-    // contracts/v2/AlgoPayOracleV2.py:459
+    // v2/AlgoPayOracleV2.py:682
     // return arc4.UInt64(deleted)
     itob
-    // contracts/v2/AlgoPayOracleV2.py:445
+    // v2/AlgoPayOracleV2.py:668
     // @arc4.abimethod
     bytec_0 // 0x151f7c75
     swap
@@ -2322,7 +3449,7 @@ prune_expired_locks_after_for@11:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.check_payment[routing]() -> void:
 check_payment:
-    // contracts/v2/AlgoPayOracleV2.py:461-462
+    // v2/AlgoPayOracleV2.py:684-685
     // # ── Read-Only Helpers ─────────────────────────────────────────────────────
     // @arc4.abimethod(readonly=True)
     txna ApplicationArgs 1
@@ -2331,20 +3458,20 @@ check_payment:
     intc_2 // 32
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
-    // contracts/v2/AlgoPayOracleV2.py:464
+    // v2/AlgoPayOracleV2.py:687
     // raw, exists = op.Box.get(Bytes(LOCK_BOX_PREFIX) + lock_hash.bytes)
-    bytec 10 // 0x723a
+    bytec 12 // 0x723a
     swap
     concat
     box_len
     bury 1
-    // contracts/v2/AlgoPayOracleV2.py:465
+    // v2/AlgoPayOracleV2.py:688
     // return arc4.Bool(exists)
     bytec 8 // 0x00
     intc_0 // 0
     uncover 2
     setbit
-    // contracts/v2/AlgoPayOracleV2.py:461-462
+    // v2/AlgoPayOracleV2.py:684-685
     // # ── Read-Only Helpers ─────────────────────────────────────────────────────
     // @arc4.abimethod(readonly=True)
     bytec_0 // 0x151f7c75
@@ -2357,14 +3484,14 @@ check_payment:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.get_stats[routing]() -> void:
 get_stats:
-    // contracts/v2/AlgoPayOracleV2.py:469
+    // v2/AlgoPayOracleV2.py:692
     // return arc4.UInt64(self.total_verified.value)
     intc_0 // 0
     bytec 6 // "total_verified"
     app_global_get_ex
     assert // check self.total_verified exists
     itob
-    // contracts/v2/AlgoPayOracleV2.py:467
+    // v2/AlgoPayOracleV2.py:690
     // @arc4.abimethod(readonly=True)
     bytec_0 // 0x151f7c75
     swap
@@ -2376,14 +3503,14 @@ get_stats:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.get_oracle_count[routing]() -> void:
 get_oracle_count:
-    // contracts/v2/AlgoPayOracleV2.py:473
+    // v2/AlgoPayOracleV2.py:696
     // return arc4.UInt64(self.oracle_count.value)
     intc_0 // 0
-    bytec_2 // "oracle_count"
+    bytec_3 // "oracle_count"
     app_global_get_ex
     assert // check self.oracle_count exists
     itob
-    // contracts/v2/AlgoPayOracleV2.py:471
+    // v2/AlgoPayOracleV2.py:694
     // @arc4.abimethod(readonly=True)
     bytec_0 // 0x151f7c75
     swap
@@ -2395,14 +3522,100 @@ get_oracle_count:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2.get_active_oracle_count[routing]() -> void:
 get_active_oracle_count:
-    // contracts/v2/AlgoPayOracleV2.py:477
+    // v2/AlgoPayOracleV2.py:700
     // return arc4.UInt64(self.active_oracle_count.value)
     intc_0 // 0
     bytec_1 // "active_oracle_count"
     app_global_get_ex
     assert // check self.active_oracle_count exists
     itob
-    // contracts/v2/AlgoPayOracleV2.py:475
+    // v2/AlgoPayOracleV2.py:698
+    // @arc4.abimethod(readonly=True)
+    bytec_0 // 0x151f7c75
+    swap
+    concat
+    log
+    intc_1 // 1
+    return
+
+
+// v2.AlgoPayOracleV2.AlgoPayOracleV2.is_paused[routing]() -> void:
+is_paused:
+    // v2/AlgoPayOracleV2.py:704
+    // return arc4.Bool(self.paused.value != UInt64(0))
+    intc_0 // 0
+    bytec_2 // "paused"
+    app_global_get_ex
+    assert // check self.paused exists
+    intc_0 // 0
+    !=
+    bytec 8 // 0x00
+    intc_0 // 0
+    uncover 2
+    setbit
+    // v2/AlgoPayOracleV2.py:702
+    // @arc4.abimethod(readonly=True)
+    bytec_0 // 0x151f7c75
+    swap
+    concat
+    log
+    intc_1 // 1
+    return
+
+
+// v2.AlgoPayOracleV2.AlgoPayOracleV2.is_immutable[routing]() -> void:
+is_immutable:
+    // v2/AlgoPayOracleV2.py:708
+    // return arc4.Bool(self.immutable.value != UInt64(0))
+    intc_0 // 0
+    bytec 9 // "immutable"
+    app_global_get_ex
+    assert // check self.immutable exists
+    intc_0 // 0
+    !=
+    bytec 8 // 0x00
+    intc_0 // 0
+    uncover 2
+    setbit
+    // v2/AlgoPayOracleV2.py:706
+    // @arc4.abimethod(readonly=True)
+    bytec_0 // 0x151f7c75
+    swap
+    concat
+    log
+    intc_1 // 1
+    return
+
+
+// v2.AlgoPayOracleV2.AlgoPayOracleV2.get_quorum_threshold[routing]() -> void:
+get_quorum_threshold:
+    // v2/AlgoPayOracleV2.py:712
+    // return arc4.UInt64(self.quorum_threshold.value)
+    intc_0 // 0
+    bytec 10 // "quorum_threshold"
+    app_global_get_ex
+    assert // check self.quorum_threshold exists
+    itob
+    // v2/AlgoPayOracleV2.py:710
+    // @arc4.abimethod(readonly=True)
+    bytec_0 // 0x151f7c75
+    swap
+    concat
+    log
+    intc_1 // 1
+    return
+
+
+// v2.AlgoPayOracleV2.AlgoPayOracleV2.get_active_bls_count[routing]() -> void:
+get_active_bls_count:
+    // v2/AlgoPayOracleV2.py:716
+    // return arc4.UInt64(self.active_bls_count.value)
+    intc_0 // 0
+    bytec 4 // "active_bls_count"
+    app_global_get_ex
+    assert // check self.active_bls_count exists
+    itob
+    // v2/AlgoPayOracleV2.py:714
     // @arc4.abimethod(readonly=True)
     bytec_0 // 0x151f7c75
     swap
@@ -2414,13 +3627,207 @@ get_active_oracle_count:
 
 // v2.AlgoPayOracleV2.AlgoPayOracleV2._assert_admin() -> void:
 _assert_admin:
-    // contracts/v2/AlgoPayOracleV2.py:138
+    // v2/AlgoPayOracleV2.py:147
     // assert Txn.sender.bytes == self.admin_address.value, "only admin"
     txn Sender
     intc_0 // 0
-    bytec 9 // "admin_address"
+    bytec 13 // "admin_address"
     app_global_get_ex
     assert // check self.admin_address exists
     ==
     assert // only admin
     retsub
+
+
+// v2.AlgoPayOracleV2.AlgoPayOracleV2._enforce_policy_and_time(currency: bytes, action_bytes: bytes, scheme_id: uint64, amt: uint64, ts: uint64, exp: uint64, now: uint64) -> uint64:
+_enforce_policy_and_time:
+    // v2/AlgoPayOracleV2.py:149-159
+    // @subroutine
+    // def _enforce_policy_and_time(
+    //     self,
+    //     currency: Bytes,
+    //     action_bytes: Bytes,
+    //     scheme_id: UInt64,
+    //     amt: UInt64,
+    //     ts: UInt64,
+    //     exp: UInt64,
+    //     now: UInt64,
+    // ) -> UInt64:
+    proto 7 1
+    pushbytes ""
+    // v2/AlgoPayOracleV2.py:161
+    // policy = _resolve_policy(currency, action_bytes)
+    frame_dig -7
+    frame_dig -6
+    callsub _resolve_policy
+    dupn 2
+    // v2/AlgoPayOracleV2.py:162
+    // assert policy.enabled.native, "policy disabled"
+    pushint 328
+    getbit
+    bytec 8 // 0x00
+    intc_0 // 0
+    uncover 2
+    setbit
+    intc_0 // 0
+    getbit
+    assert // policy disabled
+    // v2/AlgoPayOracleV2.py:164
+    // assert amt >= policy.min_amount_minor.as_uint64(), "amount below minimum"
+    dup
+    intc_0 // 0
+    extract_uint64
+    frame_dig -4
+    <=
+    assert // amount below minimum
+    // v2/AlgoPayOracleV2.py:165
+    // max_amt = policy.max_amount_minor.as_uint64()
+    pushint 8
+    extract_uint64
+    dup
+    cover 2
+    // v2/AlgoPayOracleV2.py:166
+    // if max_amt != UInt64(0):
+    bz _enforce_policy_and_time_after_if_else@2
+    // v2/AlgoPayOracleV2.py:167
+    // assert amt <= max_amt, "amount above maximum"
+    frame_dig -4
+    frame_dig 1
+    <=
+    assert // amount above maximum
+
+_enforce_policy_and_time_after_if_else@2:
+    // v2/AlgoPayOracleV2.py:169
+    // mask = policy.allowed_scheme_mask.as_uint64()
+    dup
+    intc_2 // 32
+    getbyte
+    // v2/crypto.py:220
+    // assert scheme_id >= UInt64(1) and scheme_id <= UInt64(64), "invalid scheme_id"
+    frame_dig -5
+    bz _enforce_policy_and_time_bool_false@15
+    frame_dig -5
+    pushint 64
+    <=
+    bz _enforce_policy_and_time_bool_false@15
+    intc_1 // 1
+
+_enforce_policy_and_time_bool_merge@16:
+    // v2/crypto.py:220
+    // assert scheme_id >= UInt64(1) and scheme_id <= UInt64(64), "invalid scheme_id"
+    assert // invalid scheme_id
+    // v2/crypto.py:221
+    // return UInt64(1) << (scheme_id - UInt64(1))
+    frame_dig -5
+    intc_1 // 1
+    -
+    intc_1 // 1
+    swap
+    shl
+    // v2/AlgoPayOracleV2.py:170
+    // assert (mask & scheme_bit(scheme_id)) != UInt64(0), "scheme not allowed"
+    &
+    assert // scheme not allowed
+    // v2/AlgoPayOracleV2.py:171
+    // threshold = policy.hybrid_threshold_minor.as_uint64()
+    dup
+    pushint 33
+    extract_uint64
+    dup
+    frame_bury 0
+    // v2/AlgoPayOracleV2.py:172
+    // if threshold > UInt64(0) and amt >= threshold:
+    bz _enforce_policy_and_time_after_if_else@9
+    frame_dig -4
+    frame_dig 0
+    >=
+    bz _enforce_policy_and_time_after_if_else@9
+    // v2/AlgoPayOracleV2.py:174
+    // scheme_id == UInt64(SCHEME_HYBRID) or scheme_id == UInt64(SCHEME_BLS_QUORUM)
+    frame_dig -5
+    pushint 4
+    ==
+    bnz _enforce_policy_and_time_bool_true@6
+    frame_dig -5
+    intc_3 // 3
+    ==
+    bz _enforce_policy_and_time_bool_false@7
+
+_enforce_policy_and_time_bool_true@6:
+    intc_1 // 1
+
+_enforce_policy_and_time_bool_merge@8:
+    // v2/AlgoPayOracleV2.py:173-175
+    // assert (
+    //     scheme_id == UInt64(SCHEME_HYBRID) or scheme_id == UInt64(SCHEME_BLS_QUORUM)
+    // ), "hybrid or quorum scheme required"
+    assert // hybrid or quorum scheme required
+
+_enforce_policy_and_time_after_if_else@9:
+    // v2/AlgoPayOracleV2.py:177
+    // if ts > now:
+    frame_dig -3
+    frame_dig -1
+    >
+    bz _enforce_policy_and_time_after_if_else@11
+    // v2/AlgoPayOracleV2.py:178
+    // assert ts - now <= UInt64(CLOCK_SKEW_SECS), "timestamp too far in future"
+    frame_dig -3
+    frame_dig -1
+    -
+    pushint 30
+    <=
+    assert // timestamp too far in future
+
+_enforce_policy_and_time_after_if_else@11:
+    // v2/AlgoPayOracleV2.py:179
+    // assert exp > ts, "expires_at must exceed timestamp"
+    frame_dig -2
+    frame_dig -3
+    >
+    assert // expires_at must exceed timestamp
+    // v2/AlgoPayOracleV2.py:180
+    // assert exp - ts <= policy.max_ttl_secs.as_uint64(), "ttl exceeds policy max"
+    frame_dig -2
+    frame_dig -3
+    -
+    dig 1
+    pushint 16
+    extract_uint64
+    <=
+    assert // ttl exceeds policy max
+    // v2/AlgoPayOracleV2.py:181
+    // assert now <= exp, "proof expired"
+    frame_dig -1
+    frame_dig -2
+    <=
+    assert // proof expired
+    // v2/AlgoPayOracleV2.py:183
+    // exp_grace = exp + UInt64(GRACE_BUFFER_SECS)
+    frame_dig -2
+    pushint 60
+    +
+    // v2/AlgoPayOracleV2.py:184
+    // min_retain = now + policy.min_lock_retention_secs.as_uint64()
+    swap
+    pushint 24
+    extract_uint64
+    frame_dig -1
+    +
+    // v2/AlgoPayOracleV2.py:185
+    // return exp_grace if exp_grace >= min_retain else min_retain
+    dup2
+    >=
+    swap
+    cover 2
+    select
+    frame_bury 0
+    retsub
+
+_enforce_policy_and_time_bool_false@7:
+    intc_0 // 0
+    b _enforce_policy_and_time_bool_merge@8
+
+_enforce_policy_and_time_bool_false@15:
+    intc_0 // 0
+    b _enforce_policy_and_time_bool_merge@16

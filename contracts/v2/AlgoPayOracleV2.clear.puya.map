@@ -1,9 +1,9 @@
 {
   "version": 3,
   "sources": [
-    "AlgoPayOracleV2.py"
+    "../AlgoPayOracleV2.py"
   ],
-  "mappings": ";AAwJe;;AAAP",
+  "mappings": ";AAyMe;;AAAP",
   "op_pc_offset": 0,
   "pc_events": {
     "1": {

@@ -67,10 +67,43 @@ POLICY_MBR_MICROALGO = BOX_BASE_MBR + BOX_BYTE_MBR * (POLICY_KEY_LEN + POLICY_VA
 # ── Domain Separation Literals ────────────────────────────────────────────────
 KEY_ID_DOMAIN = b"AlgoPay:Key:"       # 12 B ASCII
 APC2_DOMAIN = b"AlgoPay:APC2:"        # 13 B ASCII
+BLS_POP_DOMAIN = b"AlgoPay:BLS-PoP:"  # 16 B ASCII
+BLS_DST_POP = b"BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_POP_"  # 43 B RFC 9380 DST
 WILDCARD_ACTION = b"*"                # Reserved exclusively for wildcard policy box
 
-# ── Initial Opcode Budget Targets (OpUpFeeSource.GroupCredit) ─────────────────
+# ── BLS12-381 Quorum Constants ────────────────────────────────────────────────
+BLS_MAX_SIGNERS = 64
+BLS_G1_UNCOMPRESSED_BYTES = 96
+BLS_G2_UNCOMPRESSED_BYTES = 192
+BLS_COMPRESSED_G1_INFINITY = b"\xc0" + b"\x00" * 47
+BLS_COMPRESSED_G2_INFINITY = b"\xc0" + b"\x00" * 95
+# Base field modulus p (48 B big-endian)
+BLS12_381_P_BYTES = (
+    b"\x1a\x01\x11\xea\x39\x7f\xe6\x9a\x4b\x1b\xa7\xb6\x43\x4b\xac\xd7"
+    b"\x64\x77\x4b\x84\xf3\x85\x12\xbf\x67\x30\xd2\xa0\xf6\xb0\xf6\x24"
+    b"\x1e\xab\xff\xfe\xb1\x53\xff\xff\xb9\xfe\xff\xff\xff\xff\xaa\xab"
+)
+# Verified negated BLS12-381 G2 generator -G2 in uncompressed Fp2 affine encoding:
+# X0 (48 B) || X1 (48 B) || (-Y0 mod p) (48 B) || (-Y1 mod p) (48 B) = 192 B.
+BLS12_381_NEG_G2_GENERATOR_UNCOMPRESSED = (
+    b"\x02\x4a\xa2\xb2\xf0\x8f\x0a\x91\x26\x08\x05\x27\x2d\xc5\x10\x51"
+    b"\xc6\xe4\x7a\xd4\xfa\x40\x3b\x02\xb4\x51\x0b\x64\x7a\xe3\xd1\x77"
+    b"\x0b\xac\x03\x26\xa8\x05\xbb\xef\xd4\x80\x56\xc8\xc1\x21\xbd\xb8"
+    b"\x13\xe0\x2b\x60\x52\x71\x9f\x60\x7d\xac\xd3\xa0\x88\x27\x4f\x65"
+    b"\x59\x6b\xd0\xd0\x99\x20\xb6\x1a\xb5\xda\x61\xbb\xdc\x7f\x50\x49"
+    b"\x33\x4c\xf1\x12\x13\x94\x5d\x57\xe5\xac\x7d\x05\x5d\x04\x2b\x7e"
+    b"\x0d\x1b\x3c\xc2\xc7\x02\x78\x88\xbe\x51\xd9\xef\x69\x1d\x77\xbc"
+    b"\xb6\x79\xaf\xda\x66\xc7\x3f\x17\xf9\xee\x38\x37\xa5\x50\x24\xf7"
+    b"\x8c\x71\x36\x32\x75\xa7\x5d\x75\xd8\x6b\xab\x79\xf7\x47\x82\xaa"
+    b"\x13\xfa\x4d\x4a\x0a\xd8\xb1\xce\x18\x6e\xd5\x06\x17\x89\x21\x3d"
+    b"\x99\x39\x23\x06\x6d\xdd\xaf\x10\x40\xbc\x3f\xf5\x9f\x82\x5c\x78"
+    b"\xdf\x74\xf2\xd7\x54\x67\xe2\x5e\x0f\x55\xf8\xa0\x0f\xa0\x30\xed"
+)
+
+# ── Opcode Budget Targets (OpUpFeeSource.GroupCredit) ─────────────────────────
 BUDGET_ED25519 = 2_200
 BUDGET_FALCON1024 = 2_000
 BUDGET_HYBRID = 4_000
-BUDGET_BLS_QUORUM = 4_500
+# BLS12-381 2-pair ec_pairing_check (~33,000) + 2x ec_map_to (~3,900) + ec_add (~290/signer)
+# MUST be calibrated via algod.simulate() on LocalNet before MainNet activation.
+BUDGET_BLS_QUORUM = 38_000

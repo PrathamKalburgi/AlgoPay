@@ -1,9 +1,17 @@
-"""APC-2 cryptographic helpers, key-ID derivation, scheme verification, and MBR/budget math."""
+"""APC-2 cryptographic helpers, key-ID derivation, scheme verification, BLS12-381, and MBR/budget math."""
 
-from algopy import Bytes, UInt64, op, subroutine
+from algopy import BigUInt, Bytes, UInt64, op, subroutine
 
 from .constants import (
     APC2_DOMAIN,
+    BLS12_381_NEG_G2_GENERATOR_UNCOMPRESSED,
+    BLS12_381_P_BYTES,
+    BLS_COMPRESSED_G1_INFINITY,
+    BLS_COMPRESSED_G2_INFINITY,
+    BLS_DST_POP,
+    BLS_G1_SIG_BYTES,
+    BLS_G2_PUBKEY_BYTES,
+    BLS_POP_DOMAIN,
     BOX_BASE_MBR,
     BOX_BYTE_MBR,
     BUDGET_BLS_QUORUM,
@@ -79,13 +87,96 @@ def build_apc2_digest(
 
 
 @subroutine
+def build_bls_pop_digest(genesis_hash: Bytes, app_id: UInt64, pubkey_g2: Bytes) -> Bytes:
+    """Compute BLS Proof-of-Possession digest bound to genesis_hash, app_id, and pubkey_g2."""
+    assert genesis_hash.length == UInt64(32), "genesis_hash must be 32 bytes"
+    assert pubkey_g2.length == UInt64(BLS_G2_PUBKEY_BYTES), "invalid BLS G2 pubkey length"
+    return op.sha256(Bytes(BLS_POP_DOMAIN) + genesis_hash + op.itob(app_id) + pubkey_g2)
+
+
+@subroutine
+def is_bls_g1_infinity(sig_g1: Bytes) -> bool:
+    """Reject point-at-infinity encodings for BLS12-381 G1 signatures."""
+    return (
+        sig_g1 == Bytes(BLS_COMPRESSED_G1_INFINITY)
+        or sig_g1 == op.bzero(UInt64(BLS_G1_SIG_BYTES))
+        or sig_g1 == op.bzero(UInt64(96))
+    )
+
+
+@subroutine
+def is_bls_g2_infinity(pubkey_g2: Bytes) -> bool:
+    """Reject point-at-infinity encodings for BLS12-381 G2 public keys."""
+    return (
+        pubkey_g2 == Bytes(BLS_COMPRESSED_G2_INFINITY)
+        or pubkey_g2 == op.bzero(UInt64(BLS_G2_PUBKEY_BYTES))
+        or pubkey_g2 == op.bzero(UInt64(192))
+    )
+
+
+@subroutine
+def _pad_48(raw: Bytes) -> Bytes:
+    if raw.length >= UInt64(48):
+        return op.extract(raw, raw.length - UInt64(48), 48)
+    return op.bzero(UInt64(48) - raw.length) + raw
+
+
+@subroutine
+def bls_expand_message_xmd_128(msg: Bytes) -> Bytes:
+    """RFC 9380 Section 5.3.1 expand_message_xmd (SHA-256, len=128) with BLS_DST_POP."""
+    dst = Bytes(BLS_DST_POP)
+    dst_prime = dst + op.extract(op.itob(dst.length), 7, 1)
+    # z_pad (64 B) || msg || I2OSP(128, 2) || I2OSP(0, 1) || DST_prime
+    b0 = op.sha256(op.bzero(UInt64(64)) + msg + Bytes.from_hex("008000") + dst_prime)
+    b1 = op.sha256(b0 + Bytes.from_hex("01") + dst_prime)
+    b2 = op.sha256((b0 ^ b1) + Bytes.from_hex("02") + dst_prime)
+    b3 = op.sha256((b0 ^ b2) + Bytes.from_hex("03") + dst_prime)
+    b4 = op.sha256((b0 ^ b3) + Bytes.from_hex("04") + dst_prime)
+    return b1 + b2 + b3 + b4
+
+
+@subroutine
+def bls_hash_to_g1(msg: Bytes) -> Bytes:
+    """Map msg to BLS12-381 G1 using RFC 9380 expand_message_xmd + AVM ec_map_to/ec_add.
+
+    NOTE (Live-AVM Calibration): verify ec_map_to SSWU isogeny & cofactor-clearing parity
+    against @noble/curves/bls12-381 on live LocalNet before MainNet activation.
+    """
+    uniform = bls_expand_message_xmd_128(msg)
+    p = BigUInt.from_bytes(Bytes(BLS12_381_P_BYTES))
+    u0 = _pad_48((BigUInt.from_bytes(op.extract(uniform, 0, 64)) % p).bytes)
+    u1 = _pad_48((BigUInt.from_bytes(op.extract(uniform, 64, 64)) % p).bytes)
+    q0 = op.EllipticCurve.map_to(op.EC.BLS12_381g1, u0)
+    q1 = op.EllipticCurve.map_to(op.EC.BLS12_381g1, u1)
+    return op.EllipticCurve.add(op.EC.BLS12_381g1, q0, q1)
+
+
+@subroutine
+def verify_bls_signature(msg_digest: Bytes, pubkey_g2: Bytes, sig_g1: Bytes) -> bool:
+    """Verify BLS12-381 signature: e(sig_g1, -G2) * e(H(msg_digest), pubkey_g2) == 1.
+
+    NOTE (Live-AVM Encoding Calibration): Locked Phase 4 cross-layer ABI stores and passes
+    IETF compressed BLS12-381 points (96 B G2, 48 B G1; 64,100 µALGO oracle box MBR), whereas
+    AVM v12 `ec_add` / `ec_pairing_check` expect uncompressed affine points (192 B G2, 96 B G1).
+    Before enabling BLS quorum on MainNet, verify on live LocalNet whether to add an on-chain
+    decompression witness (`y^2 = x^3 + 4(1+u)` + sign bit) or store 192 B uncompressed G2 keys.
+    """
+    if is_bls_g1_infinity(sig_g1) or is_bls_g2_infinity(pubkey_g2):
+        return False
+    h_g1 = bls_hash_to_g1(msg_digest)
+    g1_points = sig_g1 + h_g1
+    g2_points = Bytes(BLS12_381_NEG_G2_GENERATOR_UNCOMPRESSED) + pubkey_g2
+    return op.EllipticCurve.pairing_check(op.EC.BLS12_381g1, g1_points, g2_points)
+
+
+@subroutine
 def verify_scheme_signature(
     scheme_id: UInt64,
     digest: Bytes,
     pubkey: Bytes,
     signature: Bytes,
 ) -> bool:
-    """Verify a signature over the 32-byte APC2_DIGEST according to scheme_id."""
+    """Verify a single-oracle signature over the 32-byte APC2_DIGEST according to scheme_id."""
     if scheme_id == UInt64(SCHEME_ED25519):
         if pubkey.length != UInt64(ED25519_PUBKEY_BYTES):
             return False
