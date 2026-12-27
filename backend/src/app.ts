@@ -8,6 +8,7 @@ import {
   base64ToBytes,
   bytesToHex,
   hexToBytes,
+  type OracleSigner,
   type PaymentEventV2,
   type VerifyOffchainResult,
   type VerifyOnChainResult,
@@ -15,6 +16,7 @@ import {
 import type { PaymentAdapter, RazorpayAdapter } from "@algopayoracle/oracle-sdk/adapters";
 import type { OrderStore } from "@algopayoracle/oracle-sdk/stores";
 import type { AppEnv } from "./config/env.js";
+import type { CaseRepo } from "./db/caseRepo.js";
 import type { SettlementRepo, SettlementRow, SettlementStatus } from "./db/settlementRepo.js";
 import { createRawBodyMiddleware } from "./middleware/rawBody.js";
 import {
@@ -23,7 +25,13 @@ import {
   verifySseToken,
 } from "./middleware/sseAuth.js";
 import { toBullMqJobId, type SettlementQueueClient } from "./queue/settlementQueue.js";
-import type { OrderEventBus } from "./services/eventBus.js";
+import { createCasesRouter } from "./routes/cases.js";
+import { createX402DemoRouter } from "./routes/x402Demo.js";
+import {
+  InMemoryCaseWakeupBus,
+  type CaseWakeupBus,
+  type OrderEventBus,
+} from "./services/eventBus.js";
 import {
   createRedactedLogger,
   createRequestContextMiddleware,
@@ -91,6 +99,10 @@ export interface PublicAppDeps {
   verifyOffchain?: (proof: unknown) => VerifyOffchainResult;
   readinessChecks?: ReadinessChecks;
   sseTracker?: SseConnectionTracker;
+  caseRepo?: CaseRepo;
+  receiptSigner?: OracleSigner;
+  caseWakeupBus?: CaseWakeupBus;
+  requireOperatorAuth?: (req: Request, res: Response) => boolean;
   logger?: ReturnType<typeof createRedactedLogger>;
 }
 
@@ -206,7 +218,12 @@ export function createPublicApp(deps: PublicAppDeps): Express {
     const runCheck = async (
       name: string,
       fn?: () => Promise<{ ok: boolean; [k: string]: unknown }>,
+      skipOffchain = false,
     ) => {
+      if (skipOffchain) {
+        checks[name] = { ok: true, skipped: true, reason: "offchain" };
+        return;
+      }
       if (!fn) {
         checks[name] = { ok: true, skipped: true };
         return;
@@ -221,15 +238,25 @@ export function createPublicApp(deps: PublicAppDeps): Express {
       }
     };
 
+    const offchainOnly = !env.ALGOPAY_ANCHOR_ENABLED;
     await Promise.all([
-      runCheck("algod", deps.readinessChecks?.checkAlgod),
+      runCheck("algod", deps.readinessChecks?.checkAlgod, offchainOnly),
       runCheck("redis", deps.readinessChecks?.checkRedis),
       runCheck("postgres", deps.readinessChecks?.checkPostgres),
-      runCheck("fee_payer_balance", deps.readinessChecks?.checkFeePayerBalance),
-      runCheck("contract_mbr_headroom", deps.readinessChecks?.checkContractMbrHeadroom),
+      runCheck("fee_payer_balance", deps.readinessChecks?.checkFeePayerBalance, offchainOnly),
+      runCheck(
+        "contract_mbr_headroom",
+        deps.readinessChecks?.checkContractMbrHeadroom,
+        offchainOnly,
+      ),
     ]);
 
-    res.status(ready ? 200 : 503).json({ ready, network: env.ALGO_NETWORK, checks });
+    res.status(ready ? 200 : 503).json({
+      ready,
+      network: env.ALGO_NETWORK,
+      anchoring_enabled: env.ALGOPAY_ANCHOR_ENABLED,
+      checks,
+    });
   });
 
   // ── Order creation (amount_minor only, binds action + metadata_hash) ────────
@@ -694,6 +721,34 @@ export function createPublicApp(deps: PublicAppDeps): Express {
     const transactions = rows.map((r) => mapTransactionRow(r, oracleInfo.explorer_base));
     res.json({ transactions, count: transactions.length });
   });
+
+  // ── Evidence Lifecycle Cases, Cursor-SSE Replay, x402 & Simulated Demo ──────
+  if (deps.caseRepo && deps.receiptSigner) {
+    const caseWakeupBus = deps.caseWakeupBus ?? new InMemoryCaseWakeupBus();
+    app.use(
+      createCasesRouter({
+        caseRepo: deps.caseRepo,
+        receiptSigner: deps.receiptSigner,
+        caseWakeupBus,
+        sseTracker,
+        metrics,
+        network: env.ALGO_NETWORK,
+        appId: env.ALGO_APP_ID,
+        explorerBase: oracleInfo.explorer_base,
+        requireOperatorAuth: deps.requireOperatorAuth,
+      }),
+    );
+    app.use(
+      createX402DemoRouter({
+        caseRepo: deps.caseRepo,
+        receiptSigner: deps.receiptSigner,
+        network: env.ALGO_NETWORK,
+        appId: env.ALGO_APP_ID,
+        explorerBase: oracleInfo.explorer_base,
+        verifyOffchain: deps.verifyOffchain,
+      }),
+    );
+  }
 
   return app;
 }

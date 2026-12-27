@@ -9,18 +9,33 @@ import {
   type PaymentEventV2Input,
 } from "@algopayoracle/oracle-sdk";
 import { loadEnv, type AppEnv } from "./config/env.js";
+import { InMemoryCaseRepo, PostgresCaseRepo, type CaseRepo } from "./db/caseRepo.js";
 import { createPgPool, runMigrations } from "./db/pool.js";
 import {
   InMemorySettlementRepo,
   PostgresSettlementRepo,
   type SettlementRepo,
 } from "./db/settlementRepo.js";
+import {
+  BullMqOutboxDispatcher,
+  InMemoryOutboxStore,
+  OutboxPublisher,
+  PostgresOutboxStore,
+  type OutboxStore,
+} from "./queue/outboxPublisher.js";
+import { startReconciliationWorker } from "./queue/reconciliationWorker.js";
 import { BullMqSettlementQueue, type SettlementQueueClient } from "./queue/settlementQueue.js";
 import {
   startSettlementWorker,
   type ReconciledOnChainMatch,
 } from "./queue/settlementWorker.js";
-import { RedisOrderEventBus, type OrderEventBus } from "./services/eventBus.js";
+import {
+  InMemoryCaseWakeupBus,
+  RedisCaseWakeupBus,
+  RedisOrderEventBus,
+  type CaseWakeupBus,
+  type OrderEventBus,
+} from "./services/eventBus.js";
 import { runMbrPruneOnce } from "./services/mbrKeeper.js";
 import { makeRazorpayFetcher, runReconciliationOnce } from "./services/reconciler.js";
 import {
@@ -34,6 +49,7 @@ import { metrics } from "./telemetry/metrics.js";
 export interface WorkerRuntime {
   env: AppEnv;
   repo: SettlementRepo;
+  caseRepo: CaseRepo;
   queue: SettlementQueueClient;
   eventBus: OrderEventBus;
   signers: SignerSet;
@@ -49,8 +65,8 @@ export async function createWorkerRuntime(env: AppEnv): Promise<WorkerRuntime> {
   if (!env.REDIS_URL) {
     throw new Error("Standalone worker requires REDIS_URL");
   }
-  if (!env.ALGO_APP_ID) {
-    throw new Error("Standalone worker requires ALGO_APP_ID");
+  if (env.ALGOPAY_ANCHOR_ENABLED && !env.ALGO_APP_ID) {
+    throw new Error("Standalone worker requires ALGO_APP_ID when ALGOPAY_ANCHOR_ENABLED=true");
   }
 
   const pool = env.DATABASE_URL ? createPgPool(env.DATABASE_URL) : null;
@@ -61,113 +77,167 @@ export async function createWorkerRuntime(env: AppEnv): Promise<WorkerRuntime> {
   const redisSub = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
   const queueConn = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
   const workerConn = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+  const reconWorkerConn = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 
   const eventBus = new RedisOrderEventBus(redisPub, redisSub);
+  const caseWakeupBus: CaseWakeupBus = new RedisCaseWakeupBus(redisPub, redisSub);
+  const outboxStore: OutboxStore = pool
+    ? new PostgresOutboxStore(pool)
+    : new InMemoryOutboxStore();
+  const caseRepo: CaseRepo = pool
+    ? new PostgresCaseRepo(pool, caseWakeupBus)
+    : new InMemoryCaseRepo(outboxStore, caseWakeupBus);
+
   const queue = new BullMqSettlementQueue(queueConn);
-
-  const feePayer = createFeePayerFromEnv(env);
-  const signers = createSignerSetFromEnv(env);
-  const clients = createFailoverClients(env.ALGO_NETWORK);
-
-  const clientCache = new Map<number, AlgoPayClient>();
-  const getClient = (signer: OracleSigner): AlgoPayClient => {
-    const existing = clientCache.get(signer.schemeId);
-    if (existing) return existing;
-    const c = new AlgoPayClient({
-      signer,
-      feePayer,
-      network: env.ALGO_NETWORK,
-      appId: env.ALGO_APP_ID!,
-      algod: clients.algod,
-      indexer: clients.indexer,
-      explorerBase: clients.config.explorerBase,
-    });
-    clientCache.set(signer.schemeId, c);
-    return c;
-  };
-
-  const primaryClient = getClient(signers.primary);
-  const appAddress = algosdk.getApplicationAddress(env.ALGO_APP_ID).toString();
-
-  const getHeadroomMicroAlgo = async (): Promise<bigint> => {
-    const info = (await clients.algod.accountInformation(appAddress).do()) as unknown as {
-      amount?: bigint | number;
-      minBalance?: bigint | number;
-      "min-balance"?: bigint | number;
-    };
-    const balance = BigInt(info.amount ?? 0);
-    const minBalance = BigInt(info.minBalance ?? info["min-balance"] ?? 0);
-    return balance > minBalance ? balance - minBalance : 0n;
-  };
-
-  const reconcileExistingOnChain = async (
-    canonicalId: string,
-  ): Promise<ReconciledOnChainMatch | null> => {
-    try {
-      const res = (await clients.indexer
-        .searchForTransactions()
-        .applicationID(env.ALGO_APP_ID!)
-        .limit(50)
-        .do()) as unknown as {
-        transactions?: Array<Record<string, unknown>>;
-      };
-      for (const tx of res.transactions ?? []) {
-        const logs = (tx.logs ?? []) as Array<Uint8Array | string>;
-        for (const entry of logs) {
-          try {
-            const ev = decodePaymentVerifiedV2Log(entry);
-            if (ev && ev.canonical_id === canonicalId && typeof tx.id === "string") {
-              return {
-                txId: tx.id,
-                explorerUrl: `${clients.config.explorerBase}/transaction/${tx.id}`,
-                schemeId: ev.scheme_id,
-              };
-            }
-          } catch {
-            // ignore non-matching log entries
-          }
-        }
-      }
-    } catch (err) {
-      logger.warn({ canonical_id: canonicalId, err }, "indexer crash recovery scan failed");
-    }
-    return null;
-  };
-
-  const worker = startSettlementWorker({
-    connection: workerConn,
-    repo,
-    eventBus,
-    signers,
-    metrics,
+  const outboxDispatcher = new BullMqOutboxDispatcher(queueConn);
+  const outboxPublisher = new OutboxPublisher({
+    store: outboxStore,
+    dispatcher: outboxDispatcher,
     logger,
-    getPolicy: (currency, action) => primaryClient.getPolicy(currency, action),
-    commitWithSigner: (signer: OracleSigner, event: PaymentEventV2Input) =>
-      getClient(signer).verifyAndCommit(event),
-    reconcileExistingOnChain,
-    onDeadLetter: async (data, reason) => {
-      await queue.moveToDlq(data, reason);
+  });
+  outboxPublisher.start();
+
+  const signers = createSignerSetFromEnv(env);
+
+  // Strictly separated reconciliation worker (never touches Algorand or triggers a second payment).
+  const reconciliationWorker = startReconciliationWorker({
+    connection: reconWorkerConn,
+    caseRepo,
+    receiptSigner: signers.primary,
+    logger,
+    paymentLookup: {
+      async lookupPaymentStatus(req) {
+        return {
+          status: "UNKNOWN",
+          source: "default-lookup",
+          source_event_id: `${req.case_id}:lookup:${Date.now()}`,
+          raw: { note: "No external payment status lookup configured" },
+        };
+      },
     },
   });
 
-  const runPrune = () =>
-    runMbrPruneOnce({
+  // Optional on-chain attestation worker (strictly scoped to attest-settlement jobs).
+  let settlementWorker: ReturnType<typeof startSettlementWorker> | null = null;
+  let feePayerAddr: string | null = null;
+  let runPrune = async (): Promise<
+    ReturnType<typeof runMbrPruneOnce> extends Promise<infer T> ? T : never
+  > => ({
+    candidates: 0,
+    pruned: 0,
+    txIds: [],
+    headroomMicroAlgo: null,
+    lowHeadroom: false,
+  });
+
+  if (env.ALGOPAY_ANCHOR_ENABLED && env.ALGO_APP_ID) {
+    const feePayer = createFeePayerFromEnv(env);
+    feePayerAddr = feePayer.addr;
+    const clients = createFailoverClients(env.ALGO_NETWORK);
+    const appId = env.ALGO_APP_ID;
+
+    const clientCache = new Map<number, AlgoPayClient>();
+    const getClient = (signer: OracleSigner): AlgoPayClient => {
+      const existing = clientCache.get(signer.schemeId);
+      if (existing) return existing;
+      const c = new AlgoPayClient({
+        signer,
+        feePayer,
+        network: env.ALGO_NETWORK,
+        appId,
+        algod: clients.algod,
+        indexer: clients.indexer,
+        explorerBase: clients.config.explorerBase,
+      });
+      clientCache.set(signer.schemeId, c);
+      return c;
+    };
+
+    const primaryClient = getClient(signers.primary);
+    const appAddress = algosdk.getApplicationAddress(appId).toString();
+
+    const getHeadroomMicroAlgo = async (): Promise<bigint> => {
+      const info = (await clients.algod.accountInformation(appAddress).do()) as unknown as {
+        amount?: bigint | number;
+        minBalance?: bigint | number;
+        "min-balance"?: bigint | number;
+      };
+      const balance = BigInt(info.amount ?? 0);
+      const minBalance = BigInt(info.minBalance ?? info["min-balance"] ?? 0);
+      return balance > minBalance ? balance - minBalance : 0n;
+    };
+
+    const reconcileExistingOnChain = async (
+      canonicalId: string,
+    ): Promise<ReconciledOnChainMatch | null> => {
+      try {
+        const res = (await clients.indexer
+          .searchForTransactions()
+          .applicationID(appId)
+          .limit(50)
+          .do()) as unknown as {
+          transactions?: Array<Record<string, unknown>>;
+        };
+        for (const tx of res.transactions ?? []) {
+          const logs = (tx.logs ?? []) as Array<Uint8Array | string>;
+          for (const entry of logs) {
+            try {
+              const ev = decodePaymentVerifiedV2Log(entry);
+              if (ev && ev.canonical_id === canonicalId && typeof tx.id === "string") {
+                return {
+                  txId: tx.id,
+                  explorerUrl: `${clients.config.explorerBase}/transaction/${tx.id}`,
+                  schemeId: ev.scheme_id,
+                };
+              }
+            } catch {
+              // ignore non-matching log entries
+            }
+          }
+        }
+      } catch (err) {
+        logger.warn({ canonical_id: canonicalId, err }, "indexer crash recovery scan failed");
+      }
+      return null;
+    };
+
+    settlementWorker = startSettlementWorker({
+      connection: workerConn,
       repo,
+      caseRepo,
+      receiptSigner: signers.primary,
+      anchoringEnabled: true,
+      eventBus,
+      signers,
       metrics,
       logger,
-      getHeadroomMicroAlgo,
-      pruneOnChain: async (lockHashes) => {
-        const res = await primaryClient.pruneExpiredLocks(lockHashes);
-        return {
-          txId: res.txId,
-          // Only mark all chunk hashes when full chunk deleted; partial batches re-checked next cycle.
-          deletedHashes:
-            Number(res.deleted) === lockHashes.length
-              ? lockHashes.map((h) => Buffer.from(h))
-              : [],
-        };
+      getPolicy: (currency, action) => primaryClient.getPolicy(currency, action),
+      commitWithSigner: (signer: OracleSigner, event: PaymentEventV2Input) =>
+        getClient(signer).verifyAndCommit(event),
+      reconcileExistingOnChain,
+      onDeadLetter: async (data, reason) => {
+        await queue.moveToDlq(data, reason);
       },
     });
+
+    runPrune = () =>
+      runMbrPruneOnce({
+        repo,
+        metrics,
+        logger,
+        getHeadroomMicroAlgo,
+        pruneOnChain: async (lockHashes) => {
+          const res = await primaryClient.pruneExpiredLocks(lockHashes);
+          return {
+            txId: res.txId,
+            deletedHashes:
+              Number(res.deleted) === lockHashes.length
+                ? lockHashes.map((h) => Buffer.from(h))
+                : [],
+          };
+        },
+      });
+  }
 
   const fetchRecentRazorpay =
     env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET
@@ -199,16 +269,18 @@ export async function createWorkerRuntime(env: AppEnv): Promise<WorkerRuntime> {
   logger.info(
     {
       network: env.ALGO_NETWORK,
+      anchoringEnabled: env.ALGOPAY_ANCHOR_ENABLED,
       appId: env.ALGO_APP_ID,
-      feePayer: feePayer.addr,
+      feePayer: feePayerAddr,
       signerScheme: signers.primary.schemeId,
     },
-    "settlement worker started",
+    "worker runtime started",
   );
 
   return {
     env,
     repo,
+    caseRepo,
     queue,
     eventBus,
     signers,
@@ -217,8 +289,12 @@ export async function createWorkerRuntime(env: AppEnv): Promise<WorkerRuntime> {
     async close() {
       clearInterval(pruneTimer);
       clearInterval(reconcileTimer);
-      await worker.close();
+      outboxPublisher.stop();
+      await reconciliationWorker.close();
+      await settlementWorker?.close();
+      await outboxDispatcher.close();
       await queue.close();
+      await caseWakeupBus.close();
       await eventBus.close();
       signers.zeroizeAll?.();
       await Promise.all([
@@ -226,9 +302,10 @@ export async function createWorkerRuntime(env: AppEnv): Promise<WorkerRuntime> {
         redisSub.quit(),
         queueConn.quit(),
         workerConn.quit(),
+        reconWorkerConn.quit(),
         pool ? pool.end() : Promise.resolve(),
       ]);
-      logger.info("settlement worker shut down cleanly");
+      logger.info("worker runtime shut down cleanly");
     },
   };
 }

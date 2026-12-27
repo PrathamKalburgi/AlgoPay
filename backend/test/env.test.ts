@@ -22,22 +22,52 @@ function validProdEnv(overrides: Record<string, string | undefined> = {}): NodeJ
 }
 
 describe("loadEnv", () => {
-  it("accepts a complete production environment", () => {
+  it("accepts a complete production environment and defaults ALGOPAY_ANCHOR_ENABLED to false", () => {
     const env = loadEnv(validProdEnv());
     expect(env.NODE_ENV).toBe("production");
+    expect(env.ALGOPAY_ANCHOR_ENABLED).toBe(false);
     expect(env.ALGO_APP_ID).toBe(482910482);
     expect(env.DEMO_MODE).toBe(false);
     expect(env.RUN_EMBEDDED_WORKER).toBe(false);
     expect(env.ALLOWED_ORIGINS).toEqual(["https://app.algopay.dev"]);
   });
 
-  it("fails fast in production listing every missing required key", () => {
+  it("allows production off-chain-first startup without ALGO_APP_ID or FEE_PAYER_MNEMONIC when ALGOPAY_ANCHOR_ENABLED=false", () => {
+    const env = loadEnv(
+      validProdEnv({
+        ALGOPAY_ANCHOR_ENABLED: "false",
+        ALGO_APP_ID: undefined,
+        FEE_PAYER_MNEMONIC: undefined,
+      }),
+    );
+    expect(env.ALGOPAY_ANCHOR_ENABLED).toBe(false);
+    expect(env.ALGO_APP_ID).toBeNull();
+    expect(env.FEE_PAYER_MNEMONIC).toBeNull();
+  });
+
+  it("fails fast in production listing every missing required key when ALGOPAY_ANCHOR_ENABLED=true", () => {
     expect(() =>
       loadEnv({
         NODE_ENV: "production",
+        ALGOPAY_ANCHOR_ENABLED: "true",
         DEMO_MODE: "true",
       }),
     ).toThrowError(/REDIS_URL[\s\S]*DATABASE_URL[\s\S]*ALGO_APP_ID[\s\S]*FEE_PAYER_MNEMONIC[\s\S]*SSE_TOKEN_SECRET[\s\S]*ALLOWED_ORIGINS[\s\S]*DEMO_MODE/);
+  });
+
+  it("fails fast in production without requiring Algorand keys when ALGOPAY_ANCHOR_ENABLED defaults to false", () => {
+    let errMsg = "";
+    try {
+      loadEnv({
+        NODE_ENV: "production",
+        DEMO_MODE: "true",
+      });
+    } catch (err) {
+      errMsg = err instanceof Error ? err.message : String(err);
+    }
+    expect(errMsg).toMatch(/REDIS_URL[\s\S]*DATABASE_URL[\s\S]*SSE_TOKEN_SECRET[\s\S]*ALLOWED_ORIGINS[\s\S]*DEMO_MODE/);
+    expect(errMsg).not.toContain("ALGO_APP_ID");
+    expect(errMsg).not.toContain("FEE_PAYER_MNEMONIC");
   });
 
   it("rejects DEMO_MODE=true in production even when all other vars are set", () => {

@@ -19,20 +19,32 @@ import { createOrderStore } from "@algopayoracle/oracle-sdk/stores";
 import { createAdminApp, createAdminLogBroadcaster } from "./adminApp.js";
 import { createPublicApp } from "./app.js";
 import { loadEnv } from "./config/env.js";
+import { InMemoryCaseRepo, PostgresCaseRepo, type CaseRepo } from "./db/caseRepo.js";
 import { createPgPool, runMigrations } from "./db/pool.js";
 import {
   InMemorySettlementRepo,
   PostgresSettlementRepo,
   type SettlementRepo,
 } from "./db/settlementRepo.js";
+import { verifyAdminSessionToken } from "./middleware/sseAuth.js";
+import {
+  BullMqOutboxDispatcher,
+  InMemoryOutboxStore,
+  OutboxPublisher,
+  PostgresOutboxStore,
+  type OutboxStore,
+} from "./queue/outboxPublisher.js";
 import {
   BullMqSettlementQueue,
   InlineSettlementQueue,
   type SettlementQueueClient,
 } from "./queue/settlementQueue.js";
 import {
+  InMemoryCaseWakeupBus,
   InMemoryOrderEventBus,
+  RedisCaseWakeupBus,
   RedisOrderEventBus,
+  type CaseWakeupBus,
   type OrderEventBus,
 } from "./services/eventBus.js";
 import {
@@ -102,30 +114,65 @@ async function main() {
       ? new RedisOrderEventBus(redisClient, redisSub)
       : new InMemoryOrderEventBus();
 
+  const caseWakeupBus: CaseWakeupBus =
+    redisClient && redisSub
+      ? new RedisCaseWakeupBus(redisClient, redisSub)
+      : new InMemoryCaseWakeupBus();
+
+  const outboxStore: OutboxStore = pool
+    ? new PostgresOutboxStore(pool)
+    : new InMemoryOutboxStore();
+
+  const caseRepo: CaseRepo = pool
+    ? new PostgresCaseRepo(pool, caseWakeupBus)
+    : new InMemoryCaseRepo(outboxStore, caseWakeupBus);
+
   const queue: SettlementQueueClient = redisClient
     ? new BullMqSettlementQueue(redisClient)
     : new InlineSettlementQueue();
 
-  // Algorand clients + signers
-  const clients = createFailoverClients(env.ALGO_NETWORK);
-  const feePayer = createFeePayerFromEnv(env);
+  let outboxDispatcher: BullMqOutboxDispatcher | null = null;
+  let outboxPublisher: OutboxPublisher | null = null;
+  if (redisClient && pool) {
+    outboxDispatcher = new BullMqOutboxDispatcher(redisClient);
+    outboxPublisher = new OutboxPublisher({
+      store: outboxStore,
+      dispatcher: outboxDispatcher,
+      logger,
+    });
+    outboxPublisher.start();
+  }
+
+  // Signers (off-chain-first: Algorand fee-payer & clients only required when anchoring is enabled)
   const signers = createSignerSetFromEnv(env);
   const knownGh = getKnownGenesisHashBytes(env.ALGO_NETWORK);
+  const clients = env.ALGOPAY_ANCHOR_ENABLED ? createFailoverClients(env.ALGO_NETWORK) : null;
+  const feePayer =
+    env.ALGOPAY_ANCHOR_ENABLED || env.FEE_PAYER_MNEMONIC || env.NODE_ENV !== "production"
+      ? createFeePayerFromEnv(env)
+      : null;
 
-  const oracleClient = env.ALGO_APP_ID
-    ? new AlgoPayClient({
-        signer: signers.primary,
-        feePayer,
-        network: env.ALGO_NETWORK,
-        appId: env.ALGO_APP_ID,
-        algod: clients.algod,
-        indexer: clients.indexer,
-        explorerBase: clients.config.explorerBase,
-      })
-    : null;
+  const oracleClient =
+    env.ALGOPAY_ANCHOR_ENABLED && env.ALGO_APP_ID && clients && feePayer
+      ? new AlgoPayClient({
+          signer: signers.primary,
+          feePayer,
+          network: env.ALGO_NETWORK,
+          appId: env.ALGO_APP_ID,
+          algod: clients.algod,
+          indexer: clients.indexer,
+          explorerBase: clients.config.explorerBase,
+        })
+      : null;
+
+  const explorerBase =
+    clients?.config.explorerBase ??
+    (env.ALGO_NETWORK === "mainnet"
+      ? "https://explorer.perawallet.app"
+      : "https://testnet.explorer.perawallet.app");
 
   const proofVerifier = new ProofVerifier({
-    indexer: clients.indexer,
+    indexer: clients?.indexer,
     network: env.ALGO_NETWORK,
   });
 
@@ -189,13 +236,14 @@ async function main() {
 
   // Optional embedded worker (dev default true, prod default false)
   let embeddedWorker: WorkerRuntime | null = null;
-  if (env.RUN_EMBEDDED_WORKER && env.REDIS_URL && env.ALGO_APP_ID) {
+  if (env.RUN_EMBEDDED_WORKER && env.REDIS_URL) {
     embeddedWorker = await createWorkerRuntime(env);
   }
 
-  const appAddress = env.ALGO_APP_ID
-    ? algosdk.getApplicationAddress(env.ALGO_APP_ID).toString()
-    : null;
+  const appAddress =
+    env.ALGOPAY_ANCHOR_ENABLED && env.ALGO_APP_ID
+      ? algosdk.getApplicationAddress(env.ALGO_APP_ID).toString()
+      : null;
 
   const publicApp = createPublicApp({
     env,
@@ -203,6 +251,28 @@ async function main() {
     settlementRepo,
     queue,
     eventBus,
+    caseRepo,
+    receiptSigner: signers.primary,
+    caseWakeupBus,
+    requireOperatorAuth:
+      env.NODE_ENV === "production"
+        ? (req, res) => {
+            const hdr = req.headers["x-admin-session"];
+            const auth = req.headers.authorization;
+            const token =
+              typeof hdr === "string" && hdr.length > 0
+                ? hdr
+                : typeof auth === "string" && auth.startsWith("Bearer ")
+                  ? auth.slice(7).trim()
+                  : undefined;
+            const check = verifyAdminSessionToken(token, env.ADMIN_SESSION_SECRET);
+            if (!check.valid) {
+              res.status(401).json({ error: check.reason ?? "operator auth required" });
+              return false;
+            }
+            return true;
+          }
+        : undefined,
     metrics: defaultMetrics.metrics,
     logger,
     adapters: {
@@ -216,25 +286,26 @@ async function main() {
       oracle_key_id: Buffer.from(signers.primary.keyId).toString("base64"),
       scheme_id: signers.primary.schemeId,
       genesis_hash: knownGh ? Buffer.from(knownGh).toString("base64") : "",
-      explorer_base: clients.config.explorerBase,
+      explorer_base: explorerBase,
     },
-    getChainStats: oracleClient
-      ? async () => {
-          const [totalVerified, oracleCount, activeOracleCount, flags] = await Promise.all([
-            oracleClient.getStats(),
-            oracleClient.getOracleCount(),
-            oracleClient.getActiveOracleCount(),
-            readContractFlags(clients.algod, oracleClient.appId),
-          ]);
-          return {
-            total_verified: Number(totalVerified),
-            oracle_count: Number(oracleCount),
-            active_oracle_count: Number(activeOracleCount),
-            paused: flags.paused,
-            immutable: flags.immutable,
-          };
-        }
-      : undefined,
+    getChainStats:
+      oracleClient && clients
+        ? async () => {
+            const [totalVerified, oracleCount, activeOracleCount, flags] = await Promise.all([
+              oracleClient.getStats(),
+              oracleClient.getOracleCount(),
+              oracleClient.getActiveOracleCount(),
+              readContractFlags(clients.algod, oracleClient.appId),
+            ]);
+            return {
+              total_verified: Number(totalVerified),
+              oracle_count: Number(oracleCount),
+              active_oracle_count: Number(activeOracleCount),
+              paused: flags.paused,
+              immutable: flags.immutable,
+            };
+          }
+        : undefined,
     verifyOnChain: async (txId) => {
       if (!env.ALGO_APP_ID) {
         return { valid: false, txId, reason: "ALGO_APP_ID not configured" };
@@ -252,11 +323,14 @@ async function main() {
         expectedGenesisHash: knownGh ?? undefined,
       }),
     readinessChecks: {
-      checkAlgod: async () => {
-        const st = await clients.algod.status().do();
-        const round = st.lastRound ?? (st as unknown as Record<string, unknown>)["last-round"];
-        return { ok: true, round: Number(round) };
-      },
+      checkAlgod:
+        env.ALGOPAY_ANCHOR_ENABLED && clients
+          ? async () => {
+              const st = await clients.algod.status().do();
+              const round = st.lastRound ?? (st as unknown as Record<string, unknown>)["last-round"];
+              return { ok: true, round: Number(round) };
+            }
+          : undefined,
       checkRedis: redisClient
         ? async () => ({ ok: (await redisClient.ping()) === "PONG" })
         : undefined,
@@ -266,27 +340,31 @@ async function main() {
             return { ok: true };
           }
         : undefined,
-      checkFeePayerBalance: async () => {
-        const info = (await clients.algod.accountInformation(feePayer.addr).do()) as unknown as {
-          amount?: bigint | number;
-        };
-        const microAlgo = BigInt(info.amount ?? 0);
-        return { ok: microAlgo > 2_000_000n, microAlgo };
-      },
-      checkContractMbrHeadroom: appAddress
-        ? async () => {
-            const info = (await clients.algod.accountInformation(appAddress).do()) as unknown as {
-              amount?: bigint | number;
-              minBalance?: bigint | number;
-              "min-balance"?: bigint | number;
-            };
-            const bal = BigInt(info.amount ?? 0);
-            const mb = BigInt(info.minBalance ?? info["min-balance"] ?? 0);
-            const headroom = bal > mb ? bal - mb : 0n;
-            defaultMetrics.metrics.mbrHeadroomMicroAlgo.set(Number(headroom));
-            return { ok: headroom > 500_000n, microAlgo: headroom };
-          }
-        : undefined,
+      checkFeePayerBalance:
+        env.ALGOPAY_ANCHOR_ENABLED && clients && feePayer
+          ? async () => {
+              const info = (await clients.algod.accountInformation(feePayer.addr).do()) as unknown as {
+                amount?: bigint | number;
+              };
+              const microAlgo = BigInt(info.amount ?? 0);
+              return { ok: microAlgo > 2_000_000n, microAlgo };
+            }
+          : undefined,
+      checkContractMbrHeadroom:
+        env.ALGOPAY_ANCHOR_ENABLED && clients && appAddress
+          ? async () => {
+              const info = (await clients.algod.accountInformation(appAddress).do()) as unknown as {
+                amount?: bigint | number;
+                minBalance?: bigint | number;
+                "min-balance"?: bigint | number;
+              };
+              const bal = BigInt(info.amount ?? 0);
+              const mb = BigInt(info.minBalance ?? info["min-balance"] ?? 0);
+              const headroom = bal > mb ? bal - mb : 0n;
+              defaultMetrics.metrics.mbrHeadroomMicroAlgo.set(Number(headroom));
+              return { ok: headroom > 500_000n, microAlgo: headroom };
+            }
+          : undefined,
     },
   });
 
@@ -296,8 +374,9 @@ async function main() {
     logBroadcaster,
     getStatus: async () => ({
       network: env.ALGO_NETWORK,
+      anchoring_enabled: env.ALGOPAY_ANCHOR_ENABLED,
       app_id: env.ALGO_APP_ID,
-      fee_payer: feePayer.addr,
+      fee_payer: feePayer?.addr ?? null,
       signer_scheme: signers.primary.schemeId,
       oracle_key_id: Buffer.from(signers.primary.keyId).toString("base64"),
       embedded_worker: Boolean(embeddedWorker),
@@ -349,11 +428,14 @@ async function main() {
 
   const shutdown = (signal: string) => {
     logger.info({ signal }, "shutting down servers");
+    outboxPublisher?.stop();
     publicServer.close();
     adminServer.close();
     void Promise.all([
       embeddedWorker?.close(),
+      outboxDispatcher?.close(),
       queue.close(),
+      caseWakeupBus.close(),
       eventBus.close(),
       redisClient?.quit(),
       redisSub?.quit(),

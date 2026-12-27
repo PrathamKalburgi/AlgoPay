@@ -15,6 +15,7 @@ import {
   type PaymentEventV2Input,
   type PaymentPolicyV2,
 } from "@algopayoracle/oracle-sdk";
+import type { CaseRepo } from "../db/caseRepo.js";
 import type { SettlementRepo } from "../db/settlementRepo.js";
 import type { OrderEventBus } from "../services/eventBus.js";
 import { selectSignerForPolicy, type SignerSet } from "../services/signerService.js";
@@ -33,6 +34,9 @@ export interface SettlementWorkerDeps {
   repo: SettlementRepo;
   eventBus: OrderEventBus;
   signers: SignerSet;
+  caseRepo?: CaseRepo;
+  receiptSigner?: OracleSigner;
+  anchoringEnabled?: boolean;
   getPolicy(currency: string, action: string): Promise<PaymentPolicyV2>;
   commitWithSigner(
     signer: OracleSigner,
@@ -54,6 +58,7 @@ export interface ProcessSettlementResult {
   status: "confirmed" | "skipped";
   txId?: string;
   recovered?: boolean;
+  reason?: string;
 }
 
 function schemeLabel(schemeId: number | null | undefined): string {
@@ -133,11 +138,40 @@ async function emitStep(
  * - `UnrecoverableError` for deterministic policy rejections
  */
 export async function processSettlementJob(
-  data: SettlementJobData,
+  data: SettlementJobData & { case_id?: string },
   deps: SettlementWorkerDeps,
   attemptNumber = 1,
+  jobName = "attest-settlement",
 ): Promise<ProcessSettlementResult> {
+  if (jobName === "reconcile-payment" || jobName === "reconcile-fulfillment") {
+    throw new Error(
+      `settlementWorker refuses reconciliation job "${jobName}" (strict separation)`,
+    );
+  }
+  if (deps.anchoringEnabled === false) {
+    deps.logger?.info(
+      { canonical_id: data.canonical_id, case_id: data.case_id },
+      "skipping attest-settlement job because anchoring is disabled",
+    );
+    return { status: "skipped", reason: "anchoring_disabled" };
+  }
+
   const startedAt = Date.now();
+  const caseRecord =
+    deps.caseRepo && data.case_id
+      ? await deps.caseRepo.getCaseById(data.case_id)
+      : deps.caseRepo
+        ? await deps.caseRepo.getCaseByCanonicalId(data.canonical_id)
+        : null;
+
+  if (caseRecord && !caseRecord.anchoring_enabled) {
+    deps.logger?.info(
+      { canonical_id: data.canonical_id, case_id: caseRecord.case_id },
+      "skipping attest-settlement job because case.anchoring_enabled is false",
+    );
+    return { status: "skipped", reason: "anchoring_disabled" };
+  }
+
   const row = await deps.repo.findByCanonicalId(data.canonical_id);
   if (!row) {
     deps.logger?.warn({ canonical_id: data.canonical_id }, "settlement row not found for job");
@@ -146,6 +180,33 @@ export async function processSettlementJob(
   if (row.status === "confirmed") {
     return { status: "skipped", txId: row.tx_id ?? undefined };
   }
+
+  const appendAttestationEvent = async (
+    eventType: string,
+    attestationState: "QUEUED" | "SUBMITTED" | "CONFIRMED" | "FAILED",
+    extra: {
+      tx_id?: string | null;
+      apc2_json?: APC2Credential | null;
+      payload?: Record<string, unknown>;
+    } = {},
+  ) => {
+    if (!deps.caseRepo || !deps.receiptSigner || !caseRecord) return;
+    if (caseRecord.attestation_state === "CONFIRMED") return;
+    await deps.caseRepo.appendEventAndReceipt(
+      {
+        case_id: caseRecord.case_id,
+        event_type: eventType,
+        source: "settlement-worker",
+        source_event_id: `${row.canonical_id}:${eventType}:${attemptNumber}`,
+        // Strictly scoped to AttestationState — NEVER mutates PaymentState or FulfillmentState!
+        attestation_state: attestationState,
+        tx_id: extra.tx_id,
+        apc2_json: extra.apc2_json,
+        payload: extra.payload ?? {},
+      },
+      deps.receiptSigner,
+    );
+  };
 
   let activeSchemeId: number | null = null;
   try {
@@ -167,6 +228,9 @@ export async function processSettlementJob(
     await emitStep(deps.eventBus, row.order_id, row.canonical_id, "simulated");
     await deps.repo.updateStatus(row.canonical_id, { status: "submitting" });
     await emitStep(deps.eventBus, row.order_id, row.canonical_id, "submitting");
+    await appendAttestationEvent("ATTESTATION_SUBMITTED", "SUBMITTED", {
+      payload: { scheme_id: signer.schemeId, attempt: attemptNumber },
+    });
 
     const result = await deps.commitWithSigner(
       signer,
@@ -196,6 +260,11 @@ export async function processSettlementJob(
       txId: result.txId,
       apc2: result.credential,
       explorerUrl: result.explorerUrl,
+    });
+    await appendAttestationEvent("ATTESTATION_CONFIRMED", "CONFIRMED", {
+      tx_id: result.txId,
+      apc2_json: result.credential,
+      payload: { tx_id: result.txId, scheme_id: result.credential.scheme_id },
     });
 
     const elapsed = Date.now() - startedAt;
@@ -243,6 +312,11 @@ export async function processSettlementJob(
           apc2: recovered.apc2,
           explorerUrl: recovered.explorerUrl,
         });
+        await appendAttestationEvent("ATTESTATION_CONFIRMED", "CONFIRMED", {
+          tx_id: recovered.txId,
+          apc2_json: recovered.apc2 ?? row.apc2_json,
+          payload: { tx_id: recovered.txId, recovered: true },
+        });
         deps.metrics?.settlementsTotal.inc({
           provider: row.provider,
           scheme: schemeLabel(recovered.schemeId ?? activeSchemeId),
@@ -263,6 +337,9 @@ export async function processSettlementJob(
         attempts: attemptNumber,
       });
       await emitStep(deps.eventBus, row.order_id, row.canonical_id, "failed", { error: message });
+      await appendAttestationEvent("ATTESTATION_FAILED", "FAILED", {
+        payload: { error_code: code, message, deterministic: true },
+      });
       deps.metrics?.settlementsTotal.inc({
         provider: row.provider,
         scheme: schemeLabel(activeSchemeId),
@@ -293,7 +370,7 @@ export function startSettlementWorker(opts: StartWorkerOptions): Worker<Settleme
   const worker = new Worker<SettlementJobData>(
     SETTLEMENT_QUEUE_NAME,
     async (job: Job<SettlementJobData>) => {
-      return processSettlementJob(job.data, opts, job.attemptsMade + 1);
+      return processSettlementJob(job.data, opts, job.attemptsMade + 1, job.name);
     },
     {
       connection: opts.connection,
@@ -316,6 +393,22 @@ export function startSettlementWorker(opts: StartWorkerOptions): Worker<Settleme
       await emitStep(opts.eventBus, row?.order_id ?? null, job.data.canonical_id, "failed", {
         error: err.message,
       });
+      if (opts.caseRepo && opts.receiptSigner) {
+        const c = await opts.caseRepo.getCaseByCanonicalId(job.data.canonical_id);
+        if (c && c.attestation_state !== "CONFIRMED") {
+          await opts.caseRepo.appendEventAndReceipt(
+            {
+              case_id: c.case_id,
+              event_type: "ATTESTATION_FAILED",
+              source: "settlement-worker",
+              source_event_id: `${job.data.canonical_id}:failed:${job.attemptsMade}`,
+              attestation_state: "FAILED",
+              payload: { error: err.message },
+            },
+            opts.receiptSigner,
+          );
+        }
+      }
       await opts.onDeadLetter?.(job.data, err.message);
     }
   });

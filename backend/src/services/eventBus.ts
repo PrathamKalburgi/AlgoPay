@@ -3,6 +3,93 @@ import type { APC2Credential } from "@algopayoracle/oracle-sdk";
 import type { Redis } from "ioredis";
 
 export const ORDER_EVENTS_CHANNEL = "algopay:order-events";
+export const CASE_WAKEUP_CHANNEL = "algopay:case-events";
+
+export interface CaseWakeupPing {
+  case_id: string;
+  sequence: number;
+}
+
+/**
+ * Wake-up-only Pub/Sub bus for cursor-based case SSE replay.
+ * Events are ALWAYS replayed authoritatively from Postgres/repo `evidence_events`.
+ */
+export interface CaseWakeupBus {
+  ping(caseId: string, sequence: number): Promise<void>;
+  subscribe(caseId: string, handler: (ping: CaseWakeupPing) => void): () => void;
+  close(): Promise<void>;
+}
+
+export class InMemoryCaseWakeupBus implements CaseWakeupBus {
+  private readonly emitter = new EventEmitter();
+
+  constructor() {
+    this.emitter.setMaxListeners(500);
+  }
+
+  async ping(caseId: string, sequence: number): Promise<void> {
+    this.emitter.emit(caseId, { case_id: caseId, sequence });
+  }
+
+  subscribe(caseId: string, handler: (ping: CaseWakeupPing) => void): () => void {
+    this.emitter.on(caseId, handler);
+    return () => {
+      this.emitter.off(caseId, handler);
+    };
+  }
+
+  async close(): Promise<void> {
+    this.emitter.removeAllListeners();
+  }
+}
+
+export class RedisCaseWakeupBus implements CaseWakeupBus {
+  private readonly emitter = new EventEmitter();
+  private readonly sub: Redis;
+  private readonly pub: Redis;
+  private readonly ready: Promise<void>;
+
+  constructor(publisher: Redis, subscriber: Redis) {
+    this.pub = publisher;
+    this.sub = subscriber;
+    this.emitter.setMaxListeners(1000);
+
+    this.sub.on("message", (channel, message) => {
+      if (channel !== CASE_WAKEUP_CHANNEL) return;
+      try {
+        const parsed = JSON.parse(message) as CaseWakeupPing;
+        if (parsed && typeof parsed.case_id === "string" && typeof parsed.sequence === "number") {
+          this.emitter.emit(parsed.case_id, parsed);
+        }
+      } catch {
+        // ignore malformed ping
+      }
+    });
+
+    this.ready = this.sub.subscribe(CASE_WAKEUP_CHANNEL).then(() => undefined);
+  }
+
+  async ping(caseId: string, sequence: number): Promise<void> {
+    await this.pub.publish(CASE_WAKEUP_CHANNEL, JSON.stringify({ case_id: caseId, sequence }));
+  }
+
+  subscribe(caseId: string, handler: (ping: CaseWakeupPing) => void): () => void {
+    void this.ready;
+    this.emitter.on(caseId, handler);
+    return () => {
+      this.emitter.off(caseId, handler);
+    };
+  }
+
+  async close(): Promise<void> {
+    this.emitter.removeAllListeners();
+    try {
+      await this.sub.unsubscribe(CASE_WAKEUP_CHANNEL);
+    } catch {
+      // ignore during shutdown
+    }
+  }
+}
 
 export type OrderEventStep =
   | "queued"
