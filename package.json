@@ -1,5 +1,5 @@
 {
-  "name": "algopay-oracle",
+  "name": "algopay",
   "private": true,
   "workspaces": [
     "sdk",

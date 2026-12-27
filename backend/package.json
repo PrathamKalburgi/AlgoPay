@@ -2,7 +2,7 @@
   "name": "algopay-oracle-backend",
   "version": "2.0.0",
   "type": "module",
-  "description": "AlgoPay Oracle v2 modular backend server and settlement worker",
+  "description": "AlgoPay payment evidence, reconciliation, and safe recovery backend server and workers",
   "main": "./dist/server.js",
   "scripts": {
     "build": "tsc -p tsconfig.json && node -e \"const fs=require('node:fs');const p=require('node:path');fs.mkdirSync('dist/db/migrations',{recursive:true});for(const f of fs.readdirSync('src/db/migrations').filter(x=>x.endsWith('.sql')).sort()){fs.copyFileSync(p.join('src/db/migrations',f),p.join('dist/db/migrations',f));}\"",

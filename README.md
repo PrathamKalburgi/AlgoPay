@@ -1,10 +1,14 @@
 # AlgoPay
 
-> **An AI agent paid for an API call. Then the connection dropped. Now what?**
+**Verifiable payment-to-fulfillment evidence for paid APIs and agentic commerce.**
 
-AlgoPay gives payments a **signed, tamper-evident paper trail** — tracking whether money settled, whether the resource was actually delivered, how to retry **without charging twice**, and how refunds get recorded cleanly.
+An agent paid for an API call. The payment went through, but the response never arrived. What happened — and can the request be recovered without charging twice?
 
-**No blockchain required.** It runs completely off-chain by default using Postgres and signed hash-chained receipts. When you want a permanent public proof, flip one flag to anchor settled payments on **Algorand** using post-quantum **Falcon-1024** signatures.
+AlgoPay is an off-chain-first evidence and recovery layer that connects payment outcomes with resource delivery. It records payment attempts, settlement outcomes, fulfillment events, retries, and refunds as signed, hash-chained receipts.
+
+Use AlgoPay alongside your existing payment provider or x402 facilitator. No blockchain, wallet, or ALGO is required. When public verification is useful, enable optional Algorand anchoring for terminal payment proofs.
+
+**AlgoPay does not process payments or replace facilitators. It makes the evidence around payment and fulfillment independently verifiable.**
 
 [Try the Live Demo](https://algopay-oracle.vercel.app/#/demo) · [Open the Dashboard](https://algopay-oracle.vercel.app/#/dashboard) · [Live App](https://algopay-oracle.vercel.app) · [API Health](https://algopay-oracle.onrender.com/health/ready) · [SDK Download](https://github.com/PrathamKalburgi/AlgoPay-Oracle/releases/tag/v2.1)
 
@@ -191,7 +195,7 @@ npm run lint:frontend && npm run build:frontend
 Read-only TestNet smoke test against app `#782200127`:
 
 ```bash
-contracts/.venv/Scripts/python.exe -m pytest contracts/tests/test_falcon_e2e_localnet.py contracts/tests/test_testnet_smoke.py -v
+contracts/.venv/Scripts/python.exe -m pytest contracts/tests/test_testnet_smoke.py -v
 ```
 
 ## Project Layout
