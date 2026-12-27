@@ -35,13 +35,13 @@ AlgoPay fixes all three by writing every step into an **append-only chain of sig
 
 ### 1. Simulate a Dropped Payment (`/#/demo`)
 
-![Simulated Payment Recovery Demo](docs/images/live-demo-v2.1.png)
+![Simulated Payment Recovery Demo](docs/images/live-demo-v2.2.png)
 
 No wallet or payment card needed. Run **Flow A** to watch a payment succeed, drop its HTTP response (`DELIVERY_UNCONFIRMED`), and recover safely on retry with **1 total charge**. Run **Flow B** to trigger `MANUAL_REVIEW` and issue a signed `REFUND_CONFIRMED` receipt — then click **Tamper Test** to flip one byte and watch verification catch it immediately.
 
 ### 2. Inspect Every Case in Three Separate Tracks (`/#/dashboard`)
 
-![Oracle Dashboard](docs/images/dashboard-v2.1.png)
+![Oracle Dashboard](docs/images/dashboard-v2.2.png)
 
 Every case tracks money, delivery, and optional blockchain anchoring separately so one failure never hides another.
 
@@ -57,9 +57,9 @@ Paste a full exported `EvidenceBundle` JSON, a standalone `StatusReceipt`, an `A
 
 ### Hero & Wallet Governance Views
 
-![AlgoPay Hero](docs/images/hero-landing.png)
+![AlgoPay Hero](docs/images/hero-v2.2.png)
 
-![Signing Schemes](docs/images/crypto-agility-v2.jpg)
+![Signing Schemes](docs/images/crypto-agility-v2.2.png)
 
 ![Wallet Governance](docs/images/wallet-governance.png)
 
