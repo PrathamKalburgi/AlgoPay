@@ -40,9 +40,9 @@
   --danger: #ff4c41;
 
   /* Accessible semantic states — light surface defaults */
-  --ok-ink: #0a7a2f;
-  --ok-bg: rgba(10, 122, 47, 0.08);
-  --ok-border: rgba(10, 122, 47, 0.32);
+  --ok-ink: #076326;
+  --ok-bg: rgba(7, 99, 38, 0.08);
+  --ok-border: rgba(7, 99, 38, 0.34);
   --warn-ink: #8a4b00;
   --warn-bg: rgba(138, 75, 0, 0.09);
   --warn-border: rgba(138, 75, 0, 0.32);
@@ -55,7 +55,7 @@
 
   /* Scheme badge colors — light surface defaults */
   --scheme-ed25519: #4c5163;
-  --scheme-falcon: #0a7a2f;
+  --scheme-falcon: #076326;
   --scheme-bls: #071bdf;
   --scheme-hybrid: #6d28d9;
   --scheme-reserved: #8a4b00;
@@ -348,6 +348,10 @@ pre,
 .studio-pill--black:hover:not(:disabled) {
   background: var(--blue);
   border-color: var(--blue);
+}
+
+.studio-pill--black:hover:not(:disabled) .pill-dot--live {
+  background: #ffffff;
 }
 
 .studio-pill--white {
@@ -742,6 +746,10 @@ pre,
   border-color: var(--header-blue);
 }
 
+.studio-menu-card--spec:hover .spec-eyebrow {
+  color: #ffffff;
+}
+
 .studio-menu-nav {
   display: flex;
   flex-direction: column;
@@ -1054,7 +1062,23 @@ pre,
 
 .studio-table tbody tr[data-selected="true"] th,
 .studio-table tbody tr[data-selected="true"] td {
-  background: var(--info-bg);
+  background: #edeffe;
+}
+
+.row-select-btn {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
 }
 
 .studio-table tbody tr:last-child th,

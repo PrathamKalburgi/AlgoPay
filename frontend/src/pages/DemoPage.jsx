@@ -360,11 +360,18 @@ function PipeStep({ step, done, active, failed }) {
 // ── InfraPane (obsidian rounded 20px developer console) ───────────────────────
 function InfraPane({ logs, status, proof, explorerUrl, activeStep, doneSteps, failedStep }) {
   const logRef = useRef(null);
+  const copyTimerRef = useRef(null);
   const [copiedJson, setCopiedJson] = useState(false);
 
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [logs]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const compColor = {
     order: "#6ee7ff",
@@ -380,7 +387,8 @@ function InfraPane({ logs, status, proof, explorerUrl, activeStep, doneSteps, fa
   const handleCopyProof = () => {
     navigator.clipboard?.writeText(JSON.stringify(proof, null, 2)).catch(() => {});
     setCopiedJson(true);
-    window.setTimeout(() => setCopiedJson(false), 1800);
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopiedJson(false), 1800);
   };
 
   return (

@@ -125,7 +125,7 @@ export default function Navbar({ page, network, headerTheme = "light" }) {
             className="studio-pill studio-pill--white menu-toggle"
             aria-expanded={menuOpen}
             aria-controls="studio-floating-menu"
-            aria-haspopup="true"
+            aria-haspopup="dialog"
             aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
             onClick={() => setMenuOpen((prev) => !prev)}
           >
@@ -241,6 +241,7 @@ export default function Navbar({ page, network, headerTheme = "light" }) {
             >
               <div>
                 <div
+                  className="spec-eyebrow"
                   style={{
                     fontFamily: "var(--mono)",
                     fontSize: "0.7rem",

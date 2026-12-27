@@ -251,17 +251,20 @@ function TxnsTab({ stats }) {
                   <tr
                     key={rowKey}
                     data-selected={isSelected ? "true" : "false"}
-                    tabIndex={0}
                     onClick={toggleSelect}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        toggleSelect();
-                      }
-                    }}
                   >
                     <th scope="row" title={t.canonical_id}>
-                      {t.canonical_id}
+                      <button
+                        type="button"
+                        className="row-select-btn"
+                        aria-expanded={isSelected}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSelect();
+                        }}
+                      >
+                        {t.canonical_id}
+                      </button>
                     </th>
                     <td data-label="Provider">
                       <Badge color="#000000" bg="var(--bg-light)" border="var(--border-light-strong)">
@@ -995,11 +998,19 @@ if (!check.valid) {
 function SDKTab() {
   const [lang, setLang] = useState("node");
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const handleCopy = () => {
     navigator.clipboard?.writeText(SDK_SNIPPETS[lang]).catch(() => {});
     setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopied(false), 1800);
   };
 
   return (
