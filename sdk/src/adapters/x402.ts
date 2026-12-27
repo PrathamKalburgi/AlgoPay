@@ -6,6 +6,12 @@
  * when installed, or matches the `"algorand:*"` wildcard glob across 32-char & full genesis forms.
  */
 
+import {
+  canonicalJsonHash,
+  computePaymentTermsFingerprint,
+  type PaymentState,
+  type PaymentTermsInput,
+} from "../statusReceipt.js";
 import { validatePaymentEvent } from "../validate.js";
 import { getHeader, type HeaderMap, type ParseWebhookResult, type PaymentAdapter } from "./types.js";
 
@@ -134,4 +140,206 @@ export class X402Adapter implements PaymentAdapter {
       };
     }
   }
+}
+
+export type X402SettlementKind = "SETTLEMENT_PENDING" | "SETTLED" | "FAILED" | "UNKNOWN";
+
+export interface X402SettlementResult {
+  kind: X402SettlementKind;
+  paymentState: PaymentState;
+  /** Always `false` when settlement is pending or ambiguous so callers never double-charge. */
+  duplicatePaymentAllowed: false;
+  shouldInitiateNewPayment: boolean;
+  txHash?: string;
+  network?: string;
+  error?: string;
+  raw: Record<string, unknown>;
+}
+
+export interface X402EvidenceSnapshot {
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+const AUTHORITATIVE_X402_HEADERS = [
+  "x-payment-response",
+  "payment-response",
+  "payment-required",
+  "x-payment",
+  "payment-signature",
+  "idempotency-key",
+  "x-request-id",
+] as const;
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function normStatus(value: unknown): string {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+/**
+ * Detects `@x402/core >= 2.24.0` / `@x402/evm >= 2.23.0` native `settlement_pending`
+ * response shapes so callers enter reconciliation instead of initiating duplicate payments.
+ */
+export function isSettlementPendingResponse(payload: unknown): boolean {
+  const rec = asRecord(payload);
+  if (!rec) return false;
+  if (rec.success === true && normStatus(rec.status) === "settled") return false;
+
+  if (rec.settlementPending === true || rec.settlement_pending === true) {
+    return true;
+  }
+
+  const directStatuses = [
+    normStatus(rec.status),
+    normStatus(rec.state),
+    normStatus(rec.error),
+    normStatus(rec.errorReason),
+    normStatus(rec.code),
+  ];
+  if (directStatuses.includes("settlement_pending")) {
+    return true;
+  }
+
+  const nested = asRecord(rec.settlement);
+  if (nested) {
+    const nestedStatus = normStatus(nested.status ?? nested.state);
+    if (nestedStatus === "pending" || nestedStatus === "settlement_pending") {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Normalize an x402 facilitator settlement response into an orthogonal `PaymentState`
+ * with explicit anti-double-payment flags.
+ */
+export function parseX402SettlementResult(payload: unknown): X402SettlementResult {
+  const rec = asRecord(payload);
+  if (!rec) {
+    return {
+      kind: "UNKNOWN",
+      paymentState: "UNKNOWN",
+      duplicatePaymentAllowed: false,
+      shouldInitiateNewPayment: false,
+      raw: {},
+    };
+  }
+
+  const txHash =
+    typeof rec.transaction === "string" && rec.transaction.length > 0
+      ? rec.transaction
+      : typeof rec.txHash === "string" && rec.txHash.length > 0
+        ? rec.txHash
+        : undefined;
+  const network = typeof rec.network === "string" && rec.network.length > 0 ? rec.network : undefined;
+  const error =
+    typeof rec.error === "string"
+      ? rec.error
+      : typeof rec.errorReason === "string"
+        ? rec.errorReason
+        : undefined;
+
+  if (isSettlementPendingResponse(rec)) {
+    return {
+      kind: "SETTLEMENT_PENDING",
+      paymentState: "SETTLEMENT_PENDING",
+      duplicatePaymentAllowed: false,
+      shouldInitiateNewPayment: false,
+      txHash,
+      network,
+      error,
+      raw: rec,
+    };
+  }
+
+  const status = normStatus(rec.status ?? rec.state);
+  if (rec.success === true || status === "settled" || status === "confirmed") {
+    return {
+      kind: "SETTLED",
+      paymentState: "SETTLED",
+      duplicatePaymentAllowed: false,
+      shouldInitiateNewPayment: false,
+      txHash,
+      network,
+      raw: rec,
+    };
+  }
+
+  if (rec.success === false && (status === "failed" || status === "rejected" || status === "invalid")) {
+    return {
+      kind: "FAILED",
+      paymentState: "FAILED",
+      duplicatePaymentAllowed: false,
+      shouldInitiateNewPayment: false,
+      txHash,
+      network,
+      error,
+      raw: rec,
+    };
+  }
+
+  return {
+    kind: "UNKNOWN",
+    paymentState: "UNKNOWN",
+    duplicatePaymentAllowed: false,
+    shouldInitiateNewPayment: false,
+    txHash,
+    network,
+    error,
+    raw: rec,
+  };
+}
+
+/**
+ * Compute canonical payment-terms fingerprint for an x402 resource request.
+ */
+export function buildX402PaymentTermsFingerprint(terms: PaymentTermsInput): string {
+  return computePaymentTermsFingerprint(terms);
+}
+
+/**
+ * Capture an authoritative x402 facilitator evidence snapshot and its deterministic SHA-256 hex.
+ */
+export function buildX402EvidenceSnapshot(
+  headers: HeaderMap,
+  body: unknown,
+): { snapshot: X402EvidenceSnapshot; sha256_hex: string } {
+  const capturedHeaders: Record<string, string> = {};
+  for (const name of AUTHORITATIVE_X402_HEADERS) {
+    const val = getHeader(headers, name);
+    if (val !== undefined) {
+      capturedHeaders[name] = val;
+    }
+  }
+
+  let normalizedBody: unknown = body;
+  if (typeof Buffer !== "undefined" && Buffer.isBuffer(body)) {
+    const text = body.toString("utf8");
+    try {
+      normalizedBody = JSON.parse(text);
+    } catch {
+      normalizedBody = text;
+    }
+  } else if (typeof body === "string") {
+    try {
+      normalizedBody = JSON.parse(body);
+    } catch {
+      normalizedBody = body;
+    }
+  }
+
+  const snapshot: X402EvidenceSnapshot = {
+    headers: capturedHeaders,
+    body: normalizedBody ?? null,
+  };
+  return {
+    snapshot,
+    sha256_hex: canonicalJsonHash(snapshot),
+  };
 }

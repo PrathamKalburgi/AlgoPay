@@ -46,9 +46,145 @@ async function runQuickstart() {
   console.log(`Current total_verified on-chain: ${stats}`);
 }
 
+async function runVerifyBundle(args) {
+  const filePath = args[0];
+  if (!filePath || filePath.startsWith("--")) {
+    console.error(
+      "Usage: algopay verify-bundle <file> [--on-chain] [--expected-pubkey <hex|b64>] [--expected-app-id <id>] [--network <net>] [--allow-compensating]",
+    );
+    process.exit(1);
+  }
+
+  let onChain = false;
+  let allowCompensating = false;
+  let expectedPubkeyArg;
+  let expectedAppIdArg;
+  let networkArg;
+
+  for (let i = 1; i < args.length; i++) {
+    const flag = args[i];
+    if (flag === "--on-chain") {
+      onChain = true;
+    } else if (flag === "--allow-compensating") {
+      allowCompensating = true;
+    } else if (flag === "--expected-pubkey") {
+      if (!args[i + 1]) {
+        console.error("INVALID: --expected-pubkey requires a value");
+        process.exit(1);
+      }
+      expectedPubkeyArg = args[++i];
+    } else if (flag === "--expected-app-id") {
+      if (!args[i + 1]) {
+        console.error("INVALID: --expected-app-id requires a value");
+        process.exit(1);
+      }
+      expectedAppIdArg = Number(args[++i]);
+    } else if (flag === "--network") {
+      if (!args[i + 1]) {
+        console.error("INVALID: --network requires a value");
+        process.exit(1);
+      }
+      networkArg = args[++i];
+    } else {
+      console.error(`INVALID: unknown flag "${flag}"`);
+      process.exit(1);
+    }
+  }
+
+  let bundle;
+  try {
+    bundle = JSON.parse(readFileSync(filePath, "utf8"));
+  } catch (err) {
+    console.error(
+      `INVALID: failed to read bundle JSON (${err instanceof Error ? err.message : String(err)})`,
+    );
+    process.exit(1);
+  }
+
+  const {
+    ProofVerifier,
+    base64ToBytes,
+    createFailoverClients,
+    hexToBytes,
+    verifyEvidenceBundle,
+  } = await import("../dist/index.js");
+
+  let expectedOraclePublicKey;
+  if (expectedPubkeyArg) {
+    try {
+      expectedOraclePublicKey =
+        /^[0-9a-f]+$/i.test(expectedPubkeyArg) && expectedPubkeyArg.length % 2 === 0
+          ? hexToBytes(expectedPubkeyArg)
+          : base64ToBytes(expectedPubkeyArg);
+    } catch (err) {
+      console.error(
+        `INVALID: bad --expected-pubkey (${err instanceof Error ? err.message : String(err)})`,
+      );
+      process.exit(1);
+    }
+  }
+
+  const result = verifyEvidenceBundle(bundle, {
+    expectedOraclePublicKey,
+    allowCompensating,
+  });
+
+  let onChainValid = null;
+  let onChainReason;
+  if (onChain) {
+    if (!bundle?.tx_id) {
+      onChainValid = false;
+      onChainReason = "bundle.tx_id is missing for --on-chain verification";
+    } else {
+      const appId = expectedAppIdArg ?? bundle.app_id;
+      if (!Number.isSafeInteger(appId) || appId <= 0) {
+        onChainValid = false;
+        onChainReason =
+          "positive app_id required for --on-chain verification (--expected-app-id or bundle.app_id)";
+      } else {
+        const network = networkArg ?? bundle.network ?? "testnet";
+        const { indexer } = createFailoverClients(network);
+        const verifier = new ProofVerifier({ indexer, network });
+        const oc = await verifier.verifyOnChain(bundle.tx_id, {
+          expectedAppId: appId,
+          allowCompensating,
+        });
+        onChainValid = oc.valid;
+        onChainReason = oc.reason;
+      }
+    }
+  }
+
+  const overallValid = result.valid && (onChainValid === null || onChainValid);
+  console.log(overallValid ? "VALID" : "INVALID");
+  console.log(`  case_id:          ${bundle?.case_id ?? "(missing)"}`);
+  console.log(`  canonical_id:     ${bundle?.canonical_id ?? "(missing)"}`);
+  console.log(`  chain_valid:      ${result.chain_valid}`);
+  console.log(`  projection_valid: ${result.projection_valid}`);
+  console.log(`  snapshots_valid:  ${result.snapshots_valid}`);
+  console.log(`  apc2_valid:       ${result.apc2_valid === null ? "n/a" : result.apc2_valid}`);
+  if (onChainValid !== null) {
+    console.log(`  on_chain_valid:   ${onChainValid}`);
+  }
+  if (result.head_digest_hex) {
+    console.log(`  head_digest_hex:  ${result.head_digest_hex}`);
+  }
+  if (result.warnings?.length) {
+    for (const w of result.warnings) console.log(`  warning: ${w}`);
+  }
+  if (!overallValid) {
+    console.error(`  reason: ${result.reason ?? onChainReason ?? "verification failed"}`);
+    process.exit(1);
+  }
+}
+
 switch (cmd) {
   case "quickstart":
     await runQuickstart();
+    break;
+
+  case "verify-bundle":
+    await runVerifyBundle(process.argv.slice(3));
     break;
 
   case "test": {
@@ -75,6 +211,9 @@ Commands:
 
   algopay quickstart
       Connect to a deployed AlgoPayOracleV2 contract (requires ALGO_APP_ID)
+
+  algopay verify-bundle <file> [--on-chain] [--expected-pubkey <hex|b64>] [--expected-app-id <id>] [--network <net>] [--allow-compensating]
+      Verify an off-chain EvidenceBundle JSON (receipt chain, projection, snapshots, optional APC-2 / on-chain check)
 
   algopay test
       Run the SDK vitest unit test suite

@@ -56,6 +56,11 @@ import {
   type FalconBackend,
   type OracleSigner,
 } from "./signers/index.js";
+import {
+  signStatusReceipt as signStatusReceiptWithSigner,
+  type SettlementStatusReceipt,
+  type SignStatusReceiptInput,
+} from "./statusReceipt.js";
 import { validatePaymentEvent, type PaymentEventV2, type PaymentEventV2Input } from "./validate.js";
 
 export const LOCK_MBR_MICROALGO = 19_300n;
@@ -100,11 +105,9 @@ export interface PruneResult {
   deleted: bigint;
 }
 
-export interface AlgoPayClientConfig {
+export interface AlgoPayClientBaseConfig {
   signer: OracleSigner;
-  feePayer: FeePayer;
   network?: NetworkKind;
-  appId: number;
   algod?: algosdk.Algodv2;
   indexer?: algosdk.Indexer;
   explorerBase?: string;
@@ -116,6 +119,18 @@ export interface AlgoPayClientConfig {
   appClient?: AlgoPayOracleV2Client;
   composerFactory?: () => ReturnType<AlgorandClient["newGroup"]>;
 }
+
+export type AlgoPayClientConfig =
+  | (AlgoPayClientBaseConfig & {
+      anchoringEnabled?: true;
+      feePayer: FeePayer;
+      appId: number;
+    })
+  | (AlgoPayClientBaseConfig & {
+      anchoringEnabled: false;
+      feePayer?: FeePayer;
+      appId?: number | null;
+    });
 
 /**
  * Compute Algorand v5 outer txn fee for `verify_payment`:
@@ -202,17 +217,18 @@ function schemeBit(schemeId: number): number {
 }
 
 export class AlgoPayClient {
+  public readonly isAnchoringEnabled: boolean;
   public readonly network: NetworkKind;
-  public readonly appId: number;
+  public readonly appId: number | null;
   public readonly signer: OracleSigner;
-  public readonly feePayer: FeePayer;
-  public readonly algod: algosdk.Algodv2;
-  public readonly indexer: algosdk.Indexer;
+  public readonly feePayer?: FeePayer;
+  public readonly algod?: algosdk.Algodv2;
+  public readonly indexer?: algosdk.Indexer;
   public readonly explorerBase: string;
   public readonly verifier: ProofVerifier;
 
   private readonly algorand?: AlgorandClient;
-  private readonly appClient: AlgoPayOracleV2Client;
+  private readonly appClient?: AlgoPayOracleV2Client;
   private readonly composerFactory?: () => ReturnType<AlgorandClient["newGroup"]>;
   private readonly policyCacheTtlMs: number;
   private readonly policyCache = new Map<string, { policy: PaymentPolicyV2; fetchedAt: number }>();
@@ -220,23 +236,48 @@ export class AlgoPayClient {
 
   constructor(config: AlgoPayClientConfig) {
     if (!config.signer) throw new ConfigError("AlgoPayClient: signer is required");
-    if (!config.feePayer?.addr || !config.feePayer?.transactionSigner) {
-      throw new ConfigError("AlgoPayClient: feePayer { addr, transactionSigner } is required");
-    }
-    if (!Number.isSafeInteger(config.appId) || config.appId <= 0) {
-      throw new ConfigError(
-        "AlgoPayClient: positive integer appId is required (anchor mode was removed in v2)",
-      );
-    }
 
+    const anchoringEnabled = config.anchoringEnabled ?? true;
+    this.isAnchoringEnabled = anchoringEnabled;
     this.network = config.network ?? "testnet";
-    this.appId = config.appId;
     this.signer = config.signer;
     this.feePayer = config.feePayer;
     this.policyCacheTtlMs = config.policyCacheTtlMs ?? DEFAULT_POLICY_CACHE_TTL_MS;
     this.genesisHashCache = config.genesisHash
       ? new Uint8Array(config.genesisHash)
       : getKnownGenesisHashBytes(this.network);
+    this.composerFactory = config.composerFactory;
+
+    if (!anchoringEnabled) {
+      this.appId =
+        typeof config.appId === "number" && Number.isSafeInteger(config.appId) && config.appId > 0
+          ? config.appId
+          : null;
+      this.algod = config.algod;
+      this.indexer = config.indexer;
+      this.explorerBase = config.explorerBase ?? NETWORKS[this.network]?.explorerBase ?? "";
+      this.verifier = new ProofVerifier({
+        indexer: this.indexer,
+        network: this.network,
+        falconBackend: config.falconBackend ?? defaultFalconBackend,
+      });
+      return;
+    }
+
+    if (!config.feePayer?.addr || !config.feePayer?.transactionSigner) {
+      throw new ConfigError("AlgoPayClient: feePayer { addr, transactionSigner } is required");
+    }
+    if (
+      typeof config.appId !== "number" ||
+      !Number.isSafeInteger(config.appId) ||
+      config.appId <= 0
+    ) {
+      throw new ConfigError(
+        "AlgoPayClient: positive integer appId is required (anchor mode was removed in v2)",
+      );
+    }
+
+    this.appId = config.appId;
 
     if (config.algod && config.indexer) {
       this.algod = config.algod;
@@ -255,7 +296,6 @@ export class AlgoPayClient {
       falconBackend: config.falconBackend ?? defaultFalconBackend,
     });
 
-    this.composerFactory = config.composerFactory;
     if (config.appClient) {
       this.appClient = config.appClient;
     } else {
@@ -263,18 +303,50 @@ export class AlgoPayClient {
         algod: this.algod,
         indexer: this.indexer,
       });
-      this.algorand.setDefaultSigner(this.feePayer.transactionSigner);
+      this.algorand.setDefaultSigner(config.feePayer.transactionSigner);
       this.appClient = this.algorand.client.getTypedAppClientById(AlgoPayOracleV2Client, {
         appId: BigInt(this.appId),
-        defaultSender: this.feePayer.addr,
-        defaultSigner: this.feePayer.transactionSigner,
+        defaultSender: config.feePayer.addr,
+        defaultSigner: config.feePayer.transactionSigner,
       });
     }
   }
 
+  private requireAnchored(): {
+    appId: number;
+    feePayer: FeePayer;
+    algod: algosdk.Algodv2;
+    appClient: AlgoPayOracleV2Client;
+  } {
+    if (
+      !this.isAnchoringEnabled ||
+      this.appId === null ||
+      !this.feePayer ||
+      !this.algod ||
+      !this.appClient
+    ) {
+      throw new ConfigError("AlgoPayClient: on-chain anchoring is disabled (anchoringEnabled: false)");
+    }
+    return {
+      appId: this.appId,
+      feePayer: this.feePayer,
+      algod: this.algod,
+      appClient: this.appClient,
+    };
+  }
+
+  /**
+   * Sign a domain-separated `SettlementStatusReceipt` (`AlgoPay:StatusReceipt:v1:`).
+   * Works in both off-chain-only (`anchoringEnabled: false`) and anchored modes.
+   */
+  async signStatusReceipt(input: SignStatusReceiptInput): Promise<SettlementStatusReceipt> {
+    return signStatusReceiptWithSigner(this.signer, input);
+  }
+
   private async resolveGenesisHash(): Promise<Uint8Array> {
     if (this.genesisHashCache) return this.genesisHashCache;
-    const sp = await this.algod.getTransactionParams().do();
+    const { algod } = this.requireAnchored();
+    const sp = await algod.getTransactionParams().do();
     const gh = sp.genesisHash;
     if (!gh || gh.byteLength !== 32) {
       throw new ConfigError("AlgoPayClient: could not resolve 32-byte genesisHash from algod");
@@ -287,6 +359,7 @@ export class AlgoPayClient {
    * Read (and cache for `policyCacheTtlMs`, default 60 s) the resolved PaymentPolicy.
    */
   async getPolicy(currency: string, action: string): Promise<PaymentPolicyV2> {
+    const { appClient, feePayer } = this.requireAnchored();
     const normCurrency = currency.toUpperCase();
     const cacheKey = `${normCurrency}:${action}`;
     const cached = this.policyCache.get(cacheKey);
@@ -295,13 +368,13 @@ export class AlgoPayClient {
       return cached.policy;
     }
 
-    const res = await this.appClient.send.getPolicy({
+    const res = await appClient.send.getPolicy({
       args: {
         currency: utf8Encode(normCurrency),
         action,
       },
-      sender: this.feePayer.addr,
-      signer: this.feePayer.transactionSigner,
+      sender: feePayer.addr,
+      signer: feePayer.transactionSigner,
     });
     if (!res.return) {
       throw new PolicyError(`No policy returned for (${normCurrency}, ${action})`);
@@ -321,6 +394,7 @@ export class AlgoPayClient {
     eventInput: PaymentEventV2Input | PaymentEventV2,
     opts: CommitOptions = {},
   ): Promise<CommitResultV2> {
+    const { appId, feePayer, algod, appClient } = this.requireAnchored();
     const event = validatePaymentEvent(eventInput);
     const policy = await this.getPolicy(event.currency, event.action);
 
@@ -364,7 +438,7 @@ export class AlgoPayClient {
     const genesisHash = await this.resolveGenesisHash();
     const credential = await signPaymentCredential(this.signer, effectiveEvent, {
       genesisHash,
-      appId: this.appId,
+      appId,
       network: this.network,
       ttlSecs,
     });
@@ -380,13 +454,13 @@ export class AlgoPayClient {
         ? undefined
         : buildCompactNoteHeader(this.signer.keyId, event.canonical_id, this.signer.schemeId);
 
-    const appAddress = algosdk.getApplicationAddress(this.appId);
+    const appAddress = algosdk.getApplicationAddress(appId);
     const mbrDelta = await this._computeLockMbrDelta(appAddress.toString());
-    const sp = await this.algod.getTransactionParams().do();
+    const sp = await algod.getTransactionParams().do();
     const minFee = BigInt(sp.minFee ?? 1000n);
 
     const boxes = buildVerifyPaymentBoxRefs({
-      appId: BigInt(this.appId),
+      appId: BigInt(appId),
       oracleKeyId: this.signer.keyId,
       canonicalId: event.canonical_id,
       currency: event.currency,
@@ -400,16 +474,16 @@ export class AlgoPayClient {
 
       if (mbrDelta > 0n) {
         group.addPayment({
-          sender: this.feePayer.addr,
+          sender: feePayer.addr,
           receiver: appAddress.toString(),
           amount: microAlgo(mbrDelta),
-          signer: this.feePayer.transactionSigner,
+          signer: feePayer.transactionSigner,
         });
       }
 
-      const methodCall = await this.appClient.params.verifyPayment({
-        sender: this.feePayer.addr,
-        signer: this.feePayer.transactionSigner,
+      const methodCall = await appClient.params.verifyPayment({
+        sender: feePayer.addr,
+        signer: feePayer.transactionSigner,
         args: {
           canonicalId: event.canonical_id,
           action: event.action,
@@ -434,7 +508,7 @@ export class AlgoPayClient {
     const simFee = computeVerifyFee({
       minFee,
       opUpCount: 16,
-      isFalconAccount: this.feePayer.isFalconAccount,
+      isFalconAccount: feePayer.isFalconAccount,
     });
 
     let opUpCount = 0;
@@ -458,7 +532,7 @@ export class AlgoPayClient {
     const finalFee = computeVerifyFee({
       minFee,
       opUpCount,
-      isFalconAccount: this.feePayer.isFalconAccount,
+      isFalconAccount: feePayer.isFalconAccount,
     });
 
     if (opts.simulateOnly) {
@@ -496,7 +570,8 @@ export class AlgoPayClient {
   }
 
   private async _computeLockMbrDelta(appAddress: string): Promise<bigint> {
-    const info = (await this.algod.accountInformation(appAddress).do()) as unknown as {
+    const { algod } = this.requireAnchored();
+    const info = (await algod.accountInformation(appAddress).do()) as unknown as {
       amount?: bigint | number;
       minBalance?: bigint | number;
       "min-balance"?: bigint | number;
@@ -514,12 +589,13 @@ export class AlgoPayClient {
     if (lockHashes.length === 0) {
       return { txId: null, deleted: 0n };
     }
-    const res = await this.appClient.send.pruneExpiredLocks({
+    const { appId, appClient, feePayer } = this.requireAnchored();
+    const res = await appClient.send.pruneExpiredLocks({
       args: { lockHashes },
-      sender: this.feePayer.addr,
-      signer: this.feePayer.transactionSigner,
+      sender: feePayer.addr,
+      signer: feePayer.transactionSigner,
       boxReferences: lockHashes.map((h) => ({
-        appId: BigInt(this.appId),
+        appId: BigInt(appId),
         name: concatBytes(LOCK_BOX_PREFIX, h),
       })),
     });
@@ -536,11 +612,15 @@ export class AlgoPayClient {
     txId: string,
     opts: Omit<VerifyOnChainOptions, "expectedAppId"> & { expectedAppId?: number | bigint } = {},
   ): Promise<VerifyOnChainResult> {
+    const expectedAppId = opts.expectedAppId ?? this.appId;
+    if (expectedAppId === null || expectedAppId === undefined) {
+      throw new ConfigError("AlgoPayClient: expectedAppId is required when anchoring is disabled");
+    }
     const expectedGenesisHash =
       opts.expectedGenesisHash ?? (this.genesisHashCache ?? undefined);
     return this.verifier.verifyOnChain(txId, {
       ...opts,
-      expectedAppId: opts.expectedAppId ?? this.appId,
+      expectedAppId,
       expectedGenesisHash,
     });
   }
@@ -550,24 +630,28 @@ export class AlgoPayClient {
   }
 
   async getStats(): Promise<bigint> {
-    const res = await this.appClient.send.getStats({ args: [] });
+    const { appClient } = this.requireAnchored();
+    const res = await appClient.send.getStats({ args: [] });
     return res.return ?? 0n;
   }
 
   async getOracleCount(): Promise<bigint> {
-    const res = await this.appClient.send.getOracleCount({ args: [] });
+    const { appClient } = this.requireAnchored();
+    const res = await appClient.send.getOracleCount({ args: [] });
     return res.return ?? 0n;
   }
 
   async getActiveOracleCount(): Promise<bigint> {
-    const res = await this.appClient.send.getActiveOracleCount({ args: [] });
+    const { appClient } = this.requireAnchored();
+    const res = await appClient.send.getActiveOracleCount({ args: [] });
     return res.return ?? 0n;
   }
 
   async isOracleActive(keyId: Uint8Array): Promise<boolean> {
-    const res = await this.appClient.send.isOracleActive({
+    const { appId, appClient } = this.requireAnchored();
+    const res = await appClient.send.isOracleActive({
       args: { oracleKeyId: keyId },
-      boxReferences: [{ appId: BigInt(this.appId), name: concatBytes(ORACLE_BOX_PREFIX, keyId) }],
+      boxReferences: [{ appId: BigInt(appId), name: concatBytes(ORACLE_BOX_PREFIX, keyId) }],
     });
     return res.return ?? false;
   }

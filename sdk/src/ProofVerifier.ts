@@ -36,6 +36,10 @@ import {
   verifySignatureForScheme,
   type FalconBackend,
 } from "./signers/types.js";
+import { isCompensatingAction } from "./statusReceipt.js";
+
+const COMPENSATING_REJECT_REASON =
+  "Compensating action rejected by default; pass allowCompensating: true";
 
 const PAYMENT_VERIFIED_V2_SIGNATURE =
   "PaymentVerifiedV2(string,string,byte[3],uint64,uint64,uint64,uint8,byte[32],byte[32],uint64)";
@@ -70,6 +74,7 @@ export interface VerifyOffchainOptions {
   expectedGenesisHash?: Uint8Array;
   maxAgeSecs?: number;
   ignoreExpiry?: boolean;
+  allowCompensating?: boolean;
   nowSecs?: number;
   falconBackend?: FalconBackend;
 }
@@ -90,6 +95,7 @@ export interface VerifyOnChainOptions {
   minAmountMinor?: number | bigint;
   /** Fail closed when indexer omits `roundTime` (default `true`). */
   requireRoundTime?: boolean;
+  allowCompensating?: boolean;
 }
 
 export interface VerifyOnChainResult {
@@ -173,6 +179,17 @@ export class ProofVerifier {
       return { valid: false, reason: "credential must be an object" };
     }
     const raw = cred as Record<string, unknown>;
+    if (
+      raw.receipt_version !== undefined ||
+      raw.previous_receipt_hash !== undefined ||
+      raw.payment_state !== undefined ||
+      raw.signature_b64 !== undefined
+    ) {
+      return {
+        valid: false,
+        reason: "Status receipts are not APC credentials and cannot be verified with verifyOffchain()",
+      };
+    }
     const version = raw.apc !== undefined ? String(raw.apc) : "1";
 
     if (version === "2") {
@@ -190,6 +207,10 @@ export class ProofVerifier {
       return { valid: false, reason: `invalid APC-2 structure: ${struct.errors.join("; ")}` };
     }
     const c = cred as APC2Credential;
+
+    if (!opts.allowCompensating && isCompensatingAction(c.action)) {
+      return { valid: false, reason: COMPENSATING_REJECT_REASON };
+    }
 
     if (c.provider !== "unknown" && !c.canonical_id.startsWith(`${c.provider}:`)) {
       return {
@@ -296,6 +317,10 @@ export class ProofVerifier {
     ] as const;
     for (const f of required) {
       if (cred[f] == null) return { valid: false, reason: `missing required field: ${f}` };
+    }
+
+    if (!opts.allowCompensating && isCompensatingAction(cred.action)) {
+      return { valid: false, reason: COMPENSATING_REJECT_REASON };
     }
 
     if (cred.provider && cred.provider !== "unknown") {
@@ -430,6 +455,10 @@ export class ProofVerifier {
 
     if (!event) {
       return { valid: false, txId, reason: "PaymentVerifiedV2 ARC-28 event not found in txn.logs" };
+    }
+
+    if (!opts.allowCompensating && isCompensatingAction(event.action)) {
+      return { valid: false, txId, reason: COMPENSATING_REJECT_REASON };
     }
 
     // 6. Verify block `roundTime <= event.expires_at` (fail closed when omitted unless disabled).
