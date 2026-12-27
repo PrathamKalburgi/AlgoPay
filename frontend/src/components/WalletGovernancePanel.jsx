@@ -1,6 +1,11 @@
 import { useState, useRef, useEffect } from "react";
-import { useWallet } from "@txnlab/use-wallet-react";
-import { AlgoPayOracleV2Client } from "@algopayoracle/oracle-sdk";
+import { useNetwork, useWallet } from "@txnlab/use-wallet-react";
+import { microAlgo } from "@algorandfoundation/algokit-utils";
+import { ABIMethod } from "algosdk";
+import {
+  ALGOPAY_ORACLE_V2_APP_SPEC,
+  AlgoPayOracleV2Client,
+} from "@algopayoracle/oracle-sdk";
 import {
   createAlgorandClient,
   decodeBytesInput,
@@ -35,6 +40,22 @@ function bytesToHex(bytes) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+function decodeBase64Bytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function getExplorerBase(network) {
+  const n = String(network || "testnet").toLowerCase();
+  if (n === "mainnet") return "https://lora.algokit.io/mainnet";
+  if (n === "localnet") return null;
+  return "https://lora.algokit.io/testnet";
+}
+
+const CREATE_METHOD = ABIMethod.fromSignature("create()void");
+
 /**
  * Exact decimal ALGO string -> microALGO BigInt without IEEE-754 float rounding.
  */
@@ -53,10 +74,15 @@ function parseAlgoToMicroAlgo(raw) {
 
 export default function WalletGovernancePanel({ stats }) {
   const { isReady, wallets, activeWallet, activeAddress, transactionSigner } = useWallet();
+  const { activeNetwork } = useNetwork();
 
   const [overrideAppId, setOverrideAppId] = useState("");
   const [working, setWorking] = useState(false);
   const [feedback, setFeedback] = useState(null); // { type: "ok" | "err", text }
+  const [deployedInfo, setDeployedInfo] = useState(null); // { appId, appAddress, txId, network }
+  const [mbrFundAlgo, setMbrFundAlgo] = useState("1.5");
+  const [copiedField, setCopiedField] = useState(null);
+  const copyTimerRef = useRef(null);
 
   // add_oracle state
   const [schemeId, setSchemeId] = useState(2);
@@ -98,9 +124,24 @@ export default function WalletGovernancePanel({ stats }) {
     return () => dlg.removeEventListener("close", onClose);
   }, []);
 
+  useEffect(() => () => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+  }, []);
+
+  const targetNetwork = activeNetwork || stats?.network || "testnet";
+  const explorerBase = getExplorerBase(targetNetwork);
   const effectiveAppId = overrideAppId.trim() || (stats?.app_id ? String(stats.app_id) : "");
   const activeScheme = schemeBadge(stats?.scheme_id);
   const selectedMbr = ORACLE_MBR_TABLE[Number(schemeId)] || ORACLE_MBR_TABLE[2];
+
+  const handleCopy = (label, value) => {
+    if (!value || !navigator.clipboard) return;
+    navigator.clipboard.writeText(String(value)).then(() => {
+      setCopiedField(label);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedField(null), 1600);
+    }).catch(() => {});
+  };
 
   /**
    * Build signer-bound typed client ONLY inside explicit click handlers (never in useEffect).
@@ -112,7 +153,7 @@ export default function WalletGovernancePanel({ stats }) {
     if (!effectiveAppId || !/^\d+$/.test(effectiveAppId)) {
       throw new Error("Valid numeric App ID is required.");
     }
-    const algorand = createAlgorandClient(stats?.network);
+    const algorand = createAlgorandClient(targetNetwork);
     algorand.setSigner(activeAddress, transactionSigner);
     const appClient = algorand.client.getTypedAppClientById(AlgoPayOracleV2Client, {
       appId: BigInt(effectiveAppId),
@@ -225,12 +266,68 @@ export default function WalletGovernancePanel({ stats }) {
       return `txId=${result.txIds?.[0] || "confirmed"} (irreversibly locked)`;
     });
 
+  const handleDeployContract = () =>
+    runGovernanceCall("deploy_algopay_oracle_v2", async () => {
+      if (!activeAddress || !transactionSigner) {
+        throw new Error("Connect an Algorand wallet first.");
+      }
+      const approvalB64 = ALGOPAY_ORACLE_V2_APP_SPEC.byteCode?.approval;
+      const clearB64 = ALGOPAY_ORACLE_V2_APP_SPEC.byteCode?.clear;
+      if (!approvalB64 || !clearB64) {
+        throw new Error("Compiled bytecode missing from SDK APP_SPEC.");
+      }
+      const approvalProgram = decodeBase64Bytes(approvalB64);
+      const clearStateProgram = decodeBase64Bytes(clearB64);
+      const schema = ALGOPAY_ORACLE_V2_APP_SPEC.state.schema;
+      const extraProgramPages = Math.max(
+        0,
+        Math.ceil((approvalProgram.byteLength + clearStateProgram.byteLength) / 2048) - 1,
+      );
+
+      const algorand = createAlgorandClient(targetNetwork);
+      algorand.setSigner(activeAddress, transactionSigner);
+
+      const result = await algorand.send.appCreateMethodCall({
+        sender: activeAddress,
+        method: CREATE_METHOD,
+        args: [],
+        approvalProgram,
+        clearStateProgram,
+        schema: {
+          globalInts: schema.global.ints,
+          globalByteSlices: schema.global.bytes,
+          localInts: schema.local.ints,
+          localByteSlices: schema.local.bytes,
+        },
+        extraProgramPages,
+      });
+
+      const appIdStr = String(result.appId);
+      const appAddrStr = result.appAddress.toString();
+      const txIdStr = result.txIds?.[0] || "confirmed";
+      setOverrideAppId(appIdStr);
+      setDeployedInfo({ appId: appIdStr, appAddress: appAddrStr, txId: txIdStr, network: targetNetwork });
+      return `appId=${appIdStr} · txId=${txIdStr}`;
+    });
+
+  const handleFundMbrFloat = () =>
+    runGovernanceCall("fund_mbr_float", async () => {
+      const amountMicro = parseAlgoToMicroAlgo(mbrFundAlgo);
+      const { algorand, appClient } = getSignedClient();
+      const result = await algorand.send.payment({
+        sender: activeAddress,
+        receiver: appClient.appAddress,
+        amount: microAlgo(amountMicro),
+      });
+      return `funded ${formatMicroAlgo(amountMicro)} to ${appClient.appAddress.toString().slice(0, 10)}… · txId=${result.txIds?.[0] || "confirmed"}`;
+    });
+
   const handleCheckAppBalance = () =>
     runGovernanceCall("check_mbr_headroom", async () => {
       if (!effectiveAppId || !/^\d+$/.test(effectiveAppId)) {
         throw new Error("Valid numeric App ID is required.");
       }
-      const algorand = createAlgorandClient(stats?.network);
+      const algorand = createAlgorandClient(targetNetwork);
       const appClient = algorand.client.getTypedAppClientById(AlgoPayOracleV2Client, {
         appId: BigInt(effectiveAppId),
       });
@@ -271,7 +368,19 @@ export default function WalletGovernancePanel({ stats }) {
         : 0n
       : null;
 
-  const canSign = Boolean(isReady && activeAddress && transactionSigner && effectiveAppId && !working);
+  const canConnectSign = Boolean(isReady && activeAddress && transactionSigner && !working);
+  const canSign = Boolean(canConnectSign && effectiveAppId);
+
+  const schemaGlobal = ALGOPAY_ORACLE_V2_APP_SPEC.state?.schema?.global ?? { ints: 8, bytes: 2 };
+  const approvalBytesLen = ALGOPAY_ORACLE_V2_APP_SPEC.byteCode?.approval
+    ? decodeBase64Bytes(ALGOPAY_ORACLE_V2_APP_SPEC.byteCode.approval).byteLength
+    : 0;
+  const clearBytesLen = ALGOPAY_ORACLE_V2_APP_SPEC.byteCode?.clear
+    ? decodeBase64Bytes(ALGOPAY_ORACLE_V2_APP_SPEC.byteCode.clear).byteLength
+    : 0;
+  const extraPages = Math.max(0, Math.ceil((approvalBytesLen + clearBytesLen) / 2048) - 1);
+  const creatorMbrMicro =
+    100_000 * (1 + extraPages) + 28_500 * schemaGlobal.ints + 50_000 * schemaGlobal.bytes;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 920 }}>
@@ -434,6 +543,175 @@ export default function WalletGovernancePanel({ stats }) {
             {feedback.text}
           </div>
         )}
+      </section>
+
+      {/* Deploy AlgoPayOracleV2 & Fund MBR Float */}
+      <section className="studio-card" style={{ padding: 24 }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 12,
+            flexWrap: "wrap",
+            gap: 8,
+          }}
+        >
+          <div className="eyebrow">Deploy Fresh Contract (AlgoPayOracleV2)</div>
+          <span
+            className="status-badge"
+            style={{
+              background: "var(--info-bg)",
+              color: "var(--info-ink)",
+              borderColor: "var(--info-border)",
+            }}
+          >
+            Network: {formatNetworkLabel(targetNetwork)}
+          </span>
+        </div>
+
+        <p style={{ color: "var(--ink-muted-light)", fontSize: "0.875rem", lineHeight: 1.6, marginBottom: 16 }}>
+          Deploys the compiled Phase 4 AVM v12 bytecode directly from your connected wallet (zero
+          server keys, zero node compile step). The connected address becomes the initial{" "}
+          <code style={{ fontFamily: "var(--mono)", color: "var(--blue)", fontSize: "0.8125rem" }}>
+            admin_address
+          </code>
+          . Leave at least <strong>2 ALGO</strong> in your {formatNetworkLabel(targetNetwork)} wallet
+          to cover creator MBR plus box storage float.
+        </p>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+            gap: 10,
+            marginBottom: 16,
+          }}
+        >
+          {[
+            ["Global Schema", `{ ints: ${schemaGlobal.ints}, bytes: ${schemaGlobal.bytes} }`],
+            ["Program Size", `${approvalBytesLen.toLocaleString()} B / ${clearBytesLen} B`],
+            ["Extra Pages", String(extraPages)],
+            ["Creator MBR", formatMicroAlgo(BigInt(creatorMbrMicro))],
+          ].map(([k, v]) => (
+            <div
+              key={k}
+              style={{
+                padding: "10px 14px",
+                background: "var(--bg-light)",
+                border: "1px solid var(--border-light)",
+                borderRadius: 14,
+              }}
+            >
+              <div style={{ fontFamily: "var(--mono)", fontSize: "0.66rem", color: "var(--ink-muted-light)", letterSpacing: "0.06em" }}>
+                {k.toUpperCase()}
+              </div>
+              <div style={{ fontFamily: "var(--mono)", fontSize: "0.82rem", color: "#000000", fontWeight: 500, marginTop: 3 }}>
+                {v}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
+          <button
+            type="button"
+            onClick={handleDeployContract}
+            disabled={!canConnectSign}
+            className="studio-pill studio-pill--cobalt"
+            style={{ minHeight: 44 }}
+          >
+            {working ? "Awaiting Wallet…" : `Deploy AlgoPayOracleV2 to ${formatNetworkLabel(targetNetwork)}`}
+          </button>
+          {!activeAddress && (
+            <span style={{ fontFamily: "var(--mono)", fontSize: "0.75rem", color: "var(--ink-muted-light)" }}>
+              Connect Pera, Defly, or Lute above first.
+            </span>
+          )}
+        </div>
+
+        {deployedInfo && (
+          <div
+            style={{
+              padding: 16,
+              borderRadius: 16,
+              background: "var(--ok-bg)",
+              border: "1px solid var(--ok-border)",
+              marginBottom: 16,
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            }}
+          >
+            <div style={{ fontFamily: "var(--mono)", fontSize: "0.74rem", fontWeight: 600, color: "var(--ok-ink)" }}>
+              ✓ DEPLOYED ON {formatNetworkLabel(deployedInfo.network).toUpperCase()} — App ID auto-filled above
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontFamily: "var(--mono)", fontSize: "0.78rem", color: "#000000" }}>
+              <span>ALGO_APP_ID=<strong>{deployedInfo.appId}</strong></span>
+              <button
+                type="button"
+                onClick={() => handleCopy("appId", deployedInfo.appId)}
+                className="studio-pill studio-pill--ghost-light"
+                style={{ padding: "4px 10px", fontSize: "0.7rem" }}
+              >
+                {copiedField === "appId" ? "Copied" : "Copy ID"}
+              </button>
+              {explorerBase && (
+                <a
+                  href={`${explorerBase}/application/${deployedInfo.appId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: "var(--blue)", textDecoration: "underline", fontSize: "0.74rem" }}
+                >
+                  View on Lora ↗
+                </a>
+              )}
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontFamily: "var(--mono)", fontSize: "0.74rem", color: "var(--ink-muted-light)", wordBreak: "break-all" }}>
+              <span>App Address: {deployedInfo.appAddress}</span>
+              <button
+                type="button"
+                onClick={() => handleCopy("appAddr", deployedInfo.appAddress)}
+                className="studio-pill studio-pill--ghost-light"
+                style={{ padding: "4px 10px", fontSize: "0.7rem" }}
+              >
+                {copiedField === "appAddr" ? "Copied" : "Copy Addr"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div
+          style={{
+            paddingTop: 14,
+            borderTop: "1px solid var(--border-light)",
+            display: "flex",
+            gap: 10,
+            flexWrap: "wrap",
+            alignItems: "center",
+          }}
+        >
+          <input
+            aria-label="MBR float amount in ALGO"
+            value={mbrFundAlgo}
+            onChange={(e) => setMbrFundAlgo(e.target.value)}
+            placeholder="ALGO float (e.g. 1.5)"
+            className="studio-input"
+            style={{ width: 170 }}
+          />
+          <button
+            type="button"
+            onClick={handleFundMbrFloat}
+            disabled={!canSign || !mbrFundAlgo.trim()}
+            className="studio-pill studio-pill--black"
+            style={{ minHeight: 44 }}
+          >
+            Fund Contract MBR Float
+          </button>
+          <span style={{ fontFamily: "var(--mono)", fontSize: "0.72rem", color: "var(--ink-muted-light)" }}>
+            1.5 ALGO covers 1 Falcon key (0.743) + 2 policies (0.068) + ~30 replay locks + 0.1 buffer.
+          </span>
+        </div>
       </section>
 
       {/* Oracle Registry Controls */}
