@@ -1,10 +1,23 @@
-# AlgoPay Oracle v2.0
+# AlgoPay v2.1 — Payment-to-Fulfillment Evidence & Safe Recovery
 
-> Convert real-world fiat payments into post-quantum, cryptographically verifiable on-chain credentials on Algorand.
+> Off-chain-first, cryptographically verifiable payment-to-fulfillment evidence and safe recovery for agentic commerce — with optional post-quantum Algorand anchoring.
 
-**The contract never trusts backend databases. It only evaluates cryptographic proofs.**
+**Every payment attempt, settlement fact, resource delivery, and remedy chains into one tamper-evident receipt trail.**
 
-[Live App](https://algopay-oracle.vercel.app) · [Live Demo](https://algopay-oracle.vercel.app/#/demo) · [TestNet Dashboard](https://algopay-oracle.vercel.app/#/dashboard) · [TestNet App `#782200127`](https://lora.algokit.io/testnet/application/782200127) · [API Health](https://algopay-oracle.onrender.com/health/ready) · [npm SDK](https://www.npmjs.com/package/@algopayoracle/oracle-sdk)
+[Live App](https://algopay-oracle.vercel.app) · [Simulated Recovery Demo](https://algopay-oracle.vercel.app/#/demo) · [Dashboard & Explorer](https://algopay-oracle.vercel.app/#/dashboard) · [TestNet Anchor `#782200127`](https://lora.algokit.io/testnet/application/782200127) · [API Health](https://algopay-oracle.onrender.com/health/ready) · [SDK `v2.1.0` Release](https://github.com/PrathamKalburgi/AlgoPay-Oracle/releases/tag/v2.1)
+
+---
+
+## Why AlgoPay Pivoted to Evidence & Safe Recovery
+
+Modern payment protocols (like x402 `settlement_pending`, Razorpay, and Stripe) already handle retries and settlement broadcasts — the unsolved gap happens **after** payment submission:
+
+- Did the payment actually settle, or did the HTTP response drop mid-flight?
+- Did the agent actually receive the paid resource (`DELIVERED` vs `DELIVERY_UNCONFIRMED`)?
+- How do you retry safely with **zero duplicate charges**?
+- How do you record `MANUAL_REVIEW`, refunds, and remedies without mutating or forging history?
+
+**AlgoPay v2.1** works **100% off-chain by default** (no Algorand wallet, ALGO funding, or smart contract required to adopt) and keeps **Algorand on-chain attestation** (`AlgoPayOracleV2`, Falcon-1024, ARC-28 `PaymentVerifiedV2`) as an **optional terminal anchoring layer** for high-value or compliance-grade proofs.
 
 ---
 
@@ -12,114 +25,177 @@
 
 | Component | Target |
 |---|---|
-| **Smart Contract (`AlgoPayOracleV2`)** | [`#782200127`](https://lora.algokit.io/testnet/application/782200127) · AVM v12 · ARC-56 · `{ ints: 8, bytes: 2 }` · `4,302 B` approval |
-| **Default Signing Scheme** | **Scheme `2` — Falcon-1024 PQ** (`1,793 B` public key, deterministic compressed signatures) |
-| **Frontend (Vercel)** | https://algopay-oracle.vercel.app |
-| **Backend + Embedded Worker (Render)** | https://algopay-oracle.onrender.com (`/health/live`, `/health/ready`, `/dashboard/stats`) |
-| **Data Layer** | PostgreSQL 18 (durable settlement ledger) + Valkey / Redis (`noeviction`, BullMQ + Pub/Sub SSE) |
+| **Frontend (Vercel)** | https://algopay-oracle.vercel.app *(UI anchor toggle defaults to **OFF** — off-chain-first)* |
+| **Backend + Recovery Workers (Render)** | https://algopay-oracle.onrender.com (`/health/live`, `/health/ready`, `/cases`, `/demo/simulate`) |
+| **Optional Terminal Anchor (`AlgoPayOracleV2`)** | [`#782200127`](https://lora.algokit.io/testnet/application/782200127) · AVM v12 · ARC-56 · `{ ints: 8, bytes: 2 }` · Falcon-1024 PQ (`ALGOPAY_ANCHOR_ENABLED=true` on Render for live demo toggle) |
+| **Data Layer** | PostgreSQL 18 (append-only evidence, hash-chained receipts, transactional outbox) + Valkey/Redis (`noeviction`, BullMQ + SSE wake-ups) |
 
 ---
 
 ## Interface Preview
 
-### Hero — Live Settlement Stage
+### Architecture Flow (`v2.1`)
 
-![AlgoPay Oracle v2.0 Hero](docs/images/hero-landing.png)
+![AlgoPay v2.1 Architecture](docs/images/architecture-v2.1.png)
 
-> Fiat payments into post-quantum on-chain proofs with live TestNet telemetry (`#782200127`, `ACTIVE ORACLES: 1`).
+### Hero — Off-Chain Evidence & Safe Recovery
 
-### Cryptographic Agility
+![AlgoPay v2.1 Hero](docs/images/hero-landing.png)
+
+### Cryptographic Agility (Post-Quantum Default)
 
 ![Cryptographic Agility](docs/images/crypto-agility-v2.jpg)
 
-> Built-in multi-scheme support: Falcon-1024 default, Hybrid Ed25519+Falcon-1024 for high-value thresholds, BLS12-381 `t`-of-`n` quorum, and staged 2027 ML-DSA-65 roadmap.
+### Simulated Payment-to-Fulfillment Demo (`/#/demo`)
 
-### Live Settlement Demo (`/#/demo`)
+![Simulated Recovery Demo](docs/images/live-demo-v2.1.png)
 
-![Live Settlement Demo](docs/images/live-demo.png)
+> Interactive **Flow A** (dropped-response recovery with zero second charge), **Flow B** (`MANUAL_REVIEW` + signed off-chain `REFUND_CONFIRMED` remedy + live cross-context rejection check), **Happy Path**, **Tamper Test**, optional `#782200127` anchor toggle, and **`EvidenceBundle` JSON** export.
 
-> Dual-pane consumer checkout paired with an obsidian capability-token SSE infrastructure stream.
+### Oracle Dashboard & 3-Axis Recovery Cases (`/#/dashboard`)
 
-### Oracle Dashboard (`/#/dashboard`)
-
-![Oracle Dashboard](docs/images/dashboard-v2.png)
-
-> Real-time settlement ledger, contract flags (`Paused: NO · Immutable: NO`), active registry count, and provider filters.
+![Oracle Dashboard](docs/images/dashboard-v2.1.png)
 
 ### Verification Explorer
 
 ![Verification Explorer](docs/images/verification-explorer-v2.png)
 
-> Verify 52-char Algorand transaction IDs exclusively against ARC-28 `PaymentVerifiedV2` logs (never `txn.note`), or verify APC-2 / legacy APC-1 JSON offline in the browser.
+> Verify 52-char Algorand TXIDs (ARC-28 `PaymentVerifiedV2` logs only), `APC-2` credentials, standalone `StatusReceipt` records, or full **`EvidenceBundle` JSON** offline in the browser.
 
 ### Direct Wallet Governance (Zero Server Admin Keys)
 
 ![Direct Wallet Governance](docs/images/wallet-governance.png)
 
-> Deploy fresh `AlgoPayOracleV2` contracts, fund MBR float, manage oracle keys, update policies, transfer admin, or lock immutability directly from Pera, Defly, or Lute via `@txnlab/use-wallet-react`.
+> Deploy fresh `AlgoPayOracleV2` contracts, fund MBR float, manage oracle keys, update policies (BLS bit `0x04` excluded), transfer admin, or lock immutability directly from Pera, Defly, or Lute.
 
 ---
 
-## Why v2.0?
+## Core Design Invariants
 
-AlgoPay Oracle v1.1 proved fiat-to-Algorand attestation with Ed25519 (`APC-1`). **v2.0** is a full overhaul built for post-quantum security, multi-scheme agility, operational safety, and zero server-side admin custody:
+### 1. Three Orthogonal State Axes (Never Overloaded)
 
-- **Post-Quantum by Default (`APC-2`):** Native AVM v12 `falcon_verify` (`scheme_id = 2`) with `1,793 B` public keys, plus Hybrid Ed25519+Falcon-1024 (`scheme_id = 4`) for high-value policies, BLS12-381 `t`-of-`n` quorum (`scheme_id = 3`), and a gated 2027 ML-DSA-65 staging contract.
-- **No `txn.note` Overflow:** Falcon-1024 and Hybrid signatures exceed Algorand's 1,024 B note limit. `verifyOnChain()` reads exclusively from ARC-28 `PaymentVerifiedV2` `txn.logs`, verifying `applicationId`, `genesisHash`, `confirmedRound > 0`, and `roundTime <= expires_at`. `txn.note` carries at most a compact `<200 B` header.
-- **Zero Server Admin Custody:** Server-side `ADMIN_API_KEY` endpoints and `VITE_ADMIN_KEY` are removed. All contract governance (`add_oracle`, `revoke_oracle`, `set_policy`, `set_paused`, `propose_admin`/`accept_admin`, `lock_immutable`, `withdraw_excess_mbr`) executes directly from wallets (Pera, Defly, Lute, KMD) or multisig.
-- **Decoupled Hot Fee-Payer:** The backend submits transactions using an ordinary Ed25519 hot fee-payer wallet (`1,000 µALGO` base fee; `3,000 µALGO` if PQ-authorized outer txn) that cannot forge oracle signatures or alter governance state.
-- **Dual-Delivery Race Deduplication:** Checkout `/verify-payment` and webhook `/webhook/*` hits coalesce safely on a single Postgres `settlements` row keyed by `canonical_id` (`ON CONFLICT DO NOTHING`) and sanitized BullMQ job IDs (`settle_${sha256Hex(canonical_id)}`).
-- **Explicit Policy & Replay Controls:** On-chain `PaymentPolicy` boxes enforce amount bounds, scheme masks, Hybrid thresholds, TTL caps, and configurable replay-lock retention (`min_lock_retention_secs`). Permissionless `prune_expired_locks` reclaims expired lock MBR.
-- **Strict Revocation & Clean Timestamps:** Non-`ACTIVE` oracles are rejected unconditionally (never trusting backdated `timestamp < revoked_at`). Signers use exact UTC seconds validated against `policy.max_ttl_secs` and `CLOCK_SKEW_SECS = 30`.
+| Axis | States | Guarantee |
+|---|---|---|
+| **`PaymentState`** *(External rail truth)* | `PREPARED` → `SUBMITTED` → `SETTLEMENT_PENDING` \| `UNKNOWN` → `RECONCILING` → `SETTLED` \| `FAILED` \| `MANUAL_REVIEW` *(+ append-only compensating projections: `REFUND_PENDING`, `PARTIALLY_REFUNDED`, `REFUNDED`, `DISPUTED`, `REVERSED`)* | Pre-submit failure (`FAILED`) is distinct from post-submit uncertainty (`UNKNOWN` / `SETTLEMENT_PENDING`). Timeout **never** initiates a second payment. |
+| **`FulfillmentState`** *(Resource delivery truth)* | `NOT_STARTED` → `IN_PROGRESS` → `DELIVERY_UNCONFIRMED` → `DELIVERED` \| `FAILED` \| `REMEDY_REQUIRED` \| `REMEDIED` | A settled payment whose response dropped becomes `DELIVERY_UNCONFIRMED` for safe idempotent replay or remedy without re-charging. |
+| **`AttestationState`** *(Optional Algorand anchor)* | `SKIPPED_OFFCHAIN_ONLY` \| `NOT_REQUESTED` → `QUEUED` → `SUBMITTED` → `CONFIRMED` \| `FAILED` | Only enters `QUEUED` when anchoring is enabled **and** `PaymentState === SETTLED`. Intermediate states never touch Algorand. |
+
+### 2. Strict Domain Separation (`StatusReceipt` ≠ `APC-2`)
+
+- **Lifecycle receipts** use canonical length-prefixed binary preimage domain **`"AlgoPay:StatusReceipt:v1:"`** (`sdk/src/statusReceipt.ts`) chaining `sequence` (`1..N`), `previous_receipt_hash`, `payment_terms_fingerprint`, `merchant_metadata_hash`, `source_evidence_hash`, all 3 state axes, `scheme_id` (`1 | 2 | 4`), and `oracle_key_id`.
+- **Terminal payment credentials (`APC-2`)** keep domain **`"AlgoPay:APC2:"`** unchanged (`contracts/v2/crypto.py` & `sdk/src/apc2.ts`).
+- A signed `UNKNOWN`, `SETTLEMENT_PENDING`, `DELIVERY_UNCONFIRMED`, `MANUAL_REVIEW`, or `REFUND_CONFIRMED` receipt **always fails** `ProofVerifier.verifyOffchain()`.
+
+### 3. Compensating Actions Guardrail
+
+- Actions matching `refund`, `reversal`, `chargeback`, `remedy` (or prefixed `refund:`, `reversal:`, `chargeback:`, `remedy:`) are **rejected by default** in both `ProofVerifier.verifyOffchain()` and `ProofVerifier.verifyOnChain()` unless `{ allowCompensating: true }` is explicitly passed.
+- Refunds and remedies live exclusively as signed off-chain `SettlementStatusReceipt` records appended to the case's hash chain — original `SETTLED` receipts and any on-chain `tx_id` stay immutable.
+
+### 4. Transactional Outbox & Separate Workers
+
+- Every state transition commits atomically inside **one Postgres transaction**: validate transition → append `evidence_events` → sign & insert `status_receipts` → update `payment_cases` → insert `outbox_jobs`.
+- **`outboxPublisher`** uses a **2-phase lease** (`FOR UPDATE SKIP LOCKED` → bump `next_attempt_at` → commit/release → publish to BullMQ outside DB tx) so Redis downtime never loses committed evidence.
+- **`reconciliationWorker`** handles `reconcile-payment` and `reconcile-fulfillment` ONLY (read-only lookup, exponential backoff → `MANUAL_REVIEW`, never triggers a second payment).
+- **`settlementWorker`** handles `attest-settlement` ONLY (signs terminal `APC-2` and submits `PaymentVerifiedV2` to `#782200127` when anchoring is enabled).
+- **`GET /cases/:caseId/events`** replays durably from Postgres via `Last-Event-ID` / `?afterSequence=`.
 
 ---
 
-## Architecture Flow
+## Install & Use `@algopayoracle/oracle-sdk` v2.1.0
 
-![Architecture](docs/images/architecture-v2.png)
+> **Distribution note:** During an npmjs.com 72-hour security cooldown, install directly from the GitHub Release tarball (OIDC Trusted Publishing workflow is pre-wired at `.github/workflows/publish-sdk.yml` for npmjs.com activation):
 
+```bash
+npm install https://github.com/PrathamKalburgi/AlgoPay-Oracle/releases/download/v2.1/algopayoracle-oracle-sdk-2.1.0.tgz
 ```
-Payment Provider Webhook / Checkout
-        │  (server-authoritative OrderStore, HMAC timing-safe check)
-        ▼
-Express 5 API  ──►  Postgres settlements (ON CONFLICT DO NOTHING)
-        │              └─► BullMQ Queue (Valkey/Redis, noeviction)
-        ▼
-Settlement Worker  ──►  Falcon-1024 / Hybrid OracleSigner (APC-2)
-        │  (decoupled Ed25519 hot fee-payer, OpUp + auto MBR delta)
-        ▼
-AlgoPayOracleV2 (AVM v12, ARC-56)
-        ├─► Policy box check (exact currency+action, fallback "*")
-        ├─► Active oracle registry check (rejects revoked/missing)
-        ├─► Native crypto verify (falcon_verify / ed25519verify_bare)
-        ├─► Replay-lock box write (canonical_id, prunable_after)
-        └─► ARC-28 PaymentVerifiedV2 event log
+
+### Off-Chain-First `StatusReceipt` & Evidence Verification (Zero Wallet/RPC Needed)
+
+```ts
+import {
+  FalconOracleSigner,
+  computePaymentTermsFingerprint,
+  signStatusReceipt,
+  verifyEvidenceBundle,
+  ProofVerifier,
+} from "@algopayoracle/oracle-sdk";
+
+const signer = FalconOracleSigner.fromSeed(seedBytes);
+const termsFp = computePaymentTermsFingerprint({
+  method: "POST",
+  path: "/x402/resource/market-report",
+  amount_minor: 10000,
+  currency: "INR",
+});
+
+// Sign a hash-chained lifecycle receipt (off-chain, zero ALGO cost)
+const r1 = await signStatusReceipt(signer, {
+  receipt_id: "rcpt_01",
+  case_id: "case_01",
+  canonical_id: "x402:pay_01",
+  sequence: 1,
+  event_type: "DELIVERY_UNCONFIRMED",
+  payment_state: "SETTLED",
+  fulfillment_state: "DELIVERY_UNCONFIRMED",
+  attestation_state: "SKIPPED_OFFCHAIN_ONLY",
+  observed_at: Math.floor(Date.now() / 1000),
+  source: "resource_server",
+  source_event_id: "srv_drop_01",
+  payment_terms_fingerprint: termsFp,
+  merchant_metadata_hash: "0".repeat(64),
+  source_evidence_hash: evidenceHashHex,
+  previous_receipt_hash: "0".repeat(64),
+});
+
+// Cross-context guarantee: status receipts ALWAYS fail as APC-2 payment credentials
+const verifier = new ProofVerifier({ network: "testnet" });
+const asApc2 = verifier.verifyOffchain(r1 as never, {
+  expectedOraclePublicKey: signer.publicKey,
+});
+// asApc2.valid === false
 ```
+
+### Verify an Exported `EvidenceBundle` via CLI
+
+```bash
+npx algopay verify-bundle algopay-evidence-case_01.json
+# Optional: also verify terminal Algorand txId against TestNet Indexer
+npx algopay verify-bundle algopay-evidence-case_01.json --on-chain --expected-app-id 782200127
+```
+
+Browser-only verifiers can import `@algopayoracle/oracle-sdk/verify` (zero `node:*` or `algosdk` imports).
 
 ---
 
-## APC-2 Signature Schemes & Box MBR Math
+## API Surface
 
-| `scheme_id` | Scheme | Public Key | Box MBR (`µALGO`) | Notes |
+| Endpoint | Purpose |
+|---|---|
+| `POST /demo/simulate` | Simulate **Flow A** (`dropped_response`), **Flow B** (`manual_review`), or `happy_path` (optional `anchoring_enabled`, defaults `false`) |
+| `POST /demo/simulate/:caseId/retry` | Idempotent retry with same key (zero second payment) |
+| `POST /demo/simulate/:caseId/remedy` | Append signed off-chain `REFUND_CONFIRMED` / `REMEDIED` receipt + real `ProofVerifier` rejection check |
+| `POST /x402/resource/:slug` | Paid x402 resource middleware (`Idempotency-Key`, never issues a second `402`) |
+| `GET /cases` / `GET /cases/:caseId` | List & inspect 3-axis case projections |
+| `GET /cases/:caseId/evidence` | Export self-contained `EvidenceBundle` JSON |
+| `GET /cases/:caseId/events` | Durable cursor-based SSE replay (`Last-Event-ID` / `?afterSequence=`) |
+| `POST /cases/:caseId/remedy` | Append signed off-chain compensating/remedy receipt |
+| `GET /health/live` / `GET /health/ready` | Liveness & readiness probes (skips Algorand checks when `ALGOPAY_ANCHOR_ENABLED=false`) |
+
+Existing v2.0 endpoints (`/create-order`, `/verify-payment`, `/webhook/*`, `/dashboard/*`, `/verify`) remain fully operational.
+
+---
+
+## Optional Algorand Terminal Anchoring (`AlgoPayOracleV2`)
+
+| `scheme_id` | Scheme | Public Key | Box MBR (`µALGO`) | Status |
 |---:|---|---:|---:|---|
-| `1` | Ed25519 Legacy | `32 B` | `38,500` (`0.0385 ALGO`) | Classical fallback |
-| `2` | **Falcon-1024 PQ** *(default)* | `1,793 B` | `742,900` (`0.7429 ALGO`) | Native AVM v12 `falcon_verify` |
-| `3` | BLS12-381 Quorum (G2)* | `96 B` | `64,100` (`0.0641 ALGO`) | `t`-of-`n` aggregate via `oracle-node/` |
-| `4` | Hybrid Ed25519+Falcon | `1,825 B` | `755,700` (`0.7557 ALGO`) | Mandatory above `hybrid_threshold_minor` |
+| `1` | Ed25519 Legacy | `32 B` | `38,500` (`0.0385 ALGO`) | Supported classical fallback |
+| `2` | **Falcon-1024 PQ** *(default)* | `1,793 B` | `742,900` (`0.7429 ALGO`) | Active on TestNet `#782200127` |
+| `3` | BLS12-381 Quorum (G2) | `96 B` | `64,100` (`0.0641 ALGO`) | *Deferred — excluded from active policy masks (`0x04`)* |
+| `4` | Hybrid Ed25519+Falcon | `1,825 B` | `755,700` (`0.7557 ALGO`) | Active above `hybrid_threshold_minor` |
 
-- **Policy box:** `34,100 µALGO` (`0.0341 ALGO`)
-- **Replay-lock box:** `19,300 µALGO` (`0.0193 ALGO`, reclaimable via permissionless `prune_expired_locks`)
-- **Contract creator MBR (`{ ints: 8, bytes: 2 }`, `extra_program_pages = 2`):** `628,000 µALGO` (`0.6280 ALGO`)
-- **Treasury safety buffer (`withdraw_excess_mbr`):** always retains `min_balance + 100,000 µALGO` (`0.1 ALGO`)
-
-> *\*Pre-MainNet note for BLS12-381 (`scheme_id = 3`):* TestNet/MainNet activation requires converting compressed `96 B`/`48 B` points to AVM v12's uncompressed `192 B`/`96 B` affine format, confirming `ec_map_to` SSWU parity against `@noble/curves`, and calibrating `ensure_budget` via live `algod.simulate()`.
-
-### Canonical Payload & Guardrails
-
-- `canonical_id` (`provider:payment_id`) capped at **128 UTF-8 bytes** (keeps Hybrid app args well under AVM's 2,048 B limit).
-- Contract upgrade (`UpdateApplication`) requires `admin && !immutable && paused`; deletion additionally requires `active_oracle_count == 0`.
-- `lock_immutable()` permanently disables both upgrade and deletion.
-- Read-only **APC-1** verification remains isolated in `ProofVerifier.verifyLegacyV1Txn()` and `verifyOffchain()`.
+- **Policy box:** `34,100 µALGO` (`0.0341 ALGO`) · **Replay-lock box:** `19,300 µALGO` (`0.0193 ALGO`, reclaimable via permissionless `prune_expired_locks`) · **Creator MBR:** `628,000 µALGO` (`0.6280 ALGO`, `extra_program_pages = 2`).
+- **`ALGOPAY_ANCHOR_ENABLED=false` by default** in SDK and backend. Set `ALGOPAY_ANCHOR_ENABLED=true` + `ALGO_APP_ID=782200127` + `FEE_PAYER_MNEMONIC` to enable optional terminal anchoring.
 
 ---
 
@@ -127,118 +203,26 @@ AlgoPayOracleV2 (AVM v12, ARC-56)
 
 ```text
 AlgoPay-Oracle/
-├── contracts/          # PuyaPy (algorand-python 4.0, AVM v12) AlgoPayOracleV2 + tests
-│   └── v2/             # AlgoPayOracleV2.py, compiled .teal/.bin, .arc56.json, staging_mldsa.py
-├── sdk/                # @algopayoracle/oracle-sdk v2.0 (strict TS, dual ESM+CJS+DTS)
-│   ├── src/signers/    # Falcon, Hybrid, KMS Ed25519, BLS Quorum, LocalMnemonic
-│   ├── src/adapters/   # Razorpay, Stripe, PayU, PhonePe, GenericHmac, optional X402
-│   ├── src/stores/     # Atomic Redis (Lua), Postgres (RETURNING), dev InMemory
-│   └── src/verify.ts   # Zero-Node browser verification bundle
-├── backend/            # Express 5 API + BullMQ worker + isolated adminApp (:5001)
-├── oracle-node/        # Standalone mTLS BLS12-381 G1 partial-signer node
-├── frontend/           # React 19 + Vite + @txnlab/use-wallet-react dashboard & demo
-└── docs/               # Architecture specs, milestone plans, runbooks, ADRs, screenshots
+├── sdk/                # @algopayoracle/oracle-sdk v2.1.0 (statusReceipt, ProofVerifier, x402, CLI)
+├── backend/            # Express 5 + Postgres outbox + reconciliationWorker + settlementWorker + SSE
+├── frontend/           # React 19 + Lusion template + simulated demo + 3-axis dashboard + wallet governance
+├── contracts/          # PuyaPy AlgoPayOracleV2 (AVM v12, ARC-56) + LocalNet & TestNet #782200127 smoke tests
+├── oracle-node/        # Deferred standalone mTLS BLS12-381 G1 signer
+├── .github/workflows/  # publish-sdk.yml (npm OIDC Trusted Publishing, zero NPM_TOKEN)
+└── docs/               # Architecture specs, ADRs, runbooks, Lusion design brief, live screenshots
 ```
-
----
-
-## SDK Quickstart (`@algopayoracle/oracle-sdk` v2.0)
-
-```bash
-npm install @algopayoracle/oracle-sdk algosdk @algorandfoundation/algokit-utils
-```
-
-```ts
-import algosdk from "algosdk";
-import {
-  AlgoPayClient,
-  FalconOracleSigner,
-  ProofVerifier,
-} from "@algopayoracle/oracle-sdk";
-
-// 1. Falcon-1024 oracle signer (deterministic 48-byte seed)
-const signer = FalconOracleSigner.fromSeed(seedBytes);
-
-// 2. Decoupled Ed25519 hot fee-payer (cannot forge APC-2 proofs)
-const feeAccount = algosdk.mnemonicToSecretKey(process.env.FEE_PAYER_MNEMONIC!);
-
-const client = new AlgoPayClient({
-  signer,
-  feePayer: {
-    addr: feeAccount.addr.toString(),
-    transactionSigner: algosdk.makeBasicAccountTransactionSigner(feeAccount),
-  },
-  network: "testnet",
-  appId: 782200127,
-});
-
-// 3. Sign & commit APC-2 credential on-chain
-const result = await client.verifyAndCommit({
-  provider: "razorpay",
-  payment_id: "pay_N1X8y3m9Z2vA",
-  amount_minor: 10000, // ₹100.00 in paise
-  currency: "INR",
-  action: "unlock",
-});
-
-// 4. Independent on-chain verification (ARC-28 logs only, ignores txn.note)
-const verifier = new ProofVerifier({ network: "testnet" });
-const check = await verifier.verifyOnChain(result.txId, {
-  expectedAppId: 782200127,
-});
-```
-
-Browser-only verifiers can import `@algopayoracle/oracle-sdk/verify` (zero `node:*` imports, ~24 KB ESM).
-
----
 
 ## Local Development
 
 ```bash
-# Install workspace dependencies (Node >= 20, tested on Node 24)
 npm install
+npm run build --workspace=@algopayoracle/oracle-sdk && npm run test:sdk
+npm run build --workspace=algopay-oracle-backend && npm run test:backend
+npm run lint:frontend && npm run build:frontend
 
-# Build & test SDK
-npm run build --workspace=@algopayoracle/oracle-sdk
-npm run test:sdk
-
-# Build & test Backend (includes 001_init.sql migration copy)
-npm run build --workspace=algopay-oracle-backend
-npm run test:backend
-
-# Lint & build Frontend
-npm run lint:frontend
-npm run build:frontend
+# Contract TestNet smoke test (read-only against #782200127)
+contracts/.venv/Scripts/python.exe -m pytest contracts/tests/test_falcon_e2e_localnet.py contracts/tests/test_testnet_smoke.py -v
 ```
-
-### Smart Contract Tests (`contracts/`)
-
-```bash
-cd contracts
-# Python 3.12+ with algorand-python 4.0 / puyapy 5.10 / pytest
-pytest tests/
-```
-
-### Production Environment Variables (Backend)
-
-| Variable | Purpose |
-|---|---|
-| `NODE_ENV` | `production` (fails fast if `REDIS_URL`, `DATABASE_URL`, or secrets are missing) |
-| `ALGO_NETWORK` | `testnet` or `mainnet` |
-| `ALGO_APP_ID` | Deployed `AlgoPayOracleV2` App ID (e.g. `782200127` on TestNet) |
-| `DATABASE_URL` | PostgreSQL connection string (`001_init.sql` auto-migrates on startup) |
-| `REDIS_URL` | Redis / Valkey URL (`maxmemory-policy noeviction` required for BullMQ) |
-| `FEE_PAYER_MNEMONIC` | Decoupled Ed25519 hot fee-payer wallet (`> 2 ALGO` for `/health/ready`) |
-| `ORACLE_SIGNER_KIND` | `falcon_local`, `hybrid_local`, `envelope_falcon`, or `kms_ed25519` |
-| `ORACLE_FALCON_SEED_HEX` | 48-byte hex seed for deterministic Falcon-1024 signing |
-| `SSE_TOKEN_SECRET` | Secret signing capability tokens for `/events` SSE streams |
-| `ALLOWED_ORIGINS` | Comma-separated frontend origins allowed by CORS |
-| `RUN_EMBEDDED_WORKER` | `true` to run BullMQ worker inside the API process, or `false` for split worker |
-| `DEMO_MODE` | Must be `false` in production |
-
-Optional provider webhook credentials: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `STRIPE_WEBHOOK_SECRET`, `PAYU_MERCHANT_KEY`, `PAYU_SALT`, `PHONEPE_SALT_KEY`, `PHONEPE_SALT_INDEX`, `GENERIC_HMAC_SECRET`.
-
----
 
 ## Documentation
 
@@ -246,8 +230,6 @@ Optional provider webhook credentials: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`,
 - [MainNet PQ Admin Migration Runbook](docs/runbooks/mainnet-pq-admin-migration.md)
 - [ADR 001: 2027 ML-DSA-65 Chunked Staging](docs/adr/001-2027-mldsa-chunked-staging.md)
 - [Lusion Frontend Design Brief](docs/design/lusion-design-brief.md)
-
----
 
 ## License
 
