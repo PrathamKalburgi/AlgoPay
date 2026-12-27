@@ -289,13 +289,14 @@ async function main() {
       explorer_base: explorerBase,
     },
     getChainStats:
-      oracleClient && clients
+      oracleClient && clients && oracleClient.appId !== null
         ? async () => {
+            const appId = oracleClient.appId!;
             const [totalVerified, oracleCount, activeOracleCount, flags] = await Promise.all([
               oracleClient.getStats(),
               oracleClient.getOracleCount(),
               oracleClient.getActiveOracleCount(),
-              readContractFlags(clients.algod, oracleClient.appId),
+              readContractFlags(clients.algod, appId),
             ]);
             return {
               total_verified: Number(totalVerified),

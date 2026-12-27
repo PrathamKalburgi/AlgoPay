@@ -172,7 +172,22 @@ export async function processSettlementJob(
     return { status: "skipped", reason: "anchoring_disabled" };
   }
 
-  const row = await deps.repo.findByCanonicalId(data.canonical_id);
+  let row = await deps.repo.findByCanonicalId(data.canonical_id);
+  if (!row && caseRecord && caseRecord.anchoring_enabled) {
+    // Allow attest-settlement jobs enqueued by x402Demo / reconciliationWorker
+    // to materialize their settlement tracking row idempotently on first execution.
+    const materialized = await deps.repo.insertIdempotent({
+      canonical_id: caseRecord.canonical_id,
+      provider: caseRecord.provider,
+      payment_id: caseRecord.payment_id,
+      order_id: caseRecord.order_id,
+      amount_minor: caseRecord.amount_minor,
+      currency: caseRecord.currency,
+      action: caseRecord.action,
+      metadata_hash: Buffer.from(caseRecord.merchant_metadata_hash, "hex"),
+    });
+    row = materialized.row;
+  }
   if (!row) {
     deps.logger?.warn({ canonical_id: data.canonical_id }, "settlement row not found for job");
     return { status: "skipped" };
@@ -395,7 +410,7 @@ export function startSettlementWorker(opts: StartWorkerOptions): Worker<Settleme
       });
       if (opts.caseRepo && opts.receiptSigner) {
         const c = await opts.caseRepo.getCaseByCanonicalId(job.data.canonical_id);
-        if (c && c.attestation_state !== "CONFIRMED") {
+        if (c && c.anchoring_enabled && c.attestation_state !== "CONFIRMED") {
           await opts.caseRepo.appendEventAndReceipt(
             {
               case_id: c.case_id,
