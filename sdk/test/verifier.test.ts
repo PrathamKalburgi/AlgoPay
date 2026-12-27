@@ -243,6 +243,50 @@ describe("ProofVerifier", () => {
     expect(res.reason).toMatch(/expir/i);
   });
 
+  it("verifyOnChain fails closed when roundTime is omitted unless requireRoundTime is false", async () => {
+    const log = encodePaymentVerifiedV2Log({
+      canonicalId: "razorpay:pay_nort",
+      action: "unlock",
+      currency: "INR",
+      amountMinor: 1000n,
+      timestamp: 1766758000n,
+      expiresAt: 1766758300n,
+      schemeId: SCHEME_ID.FALCON1024,
+      oracleKeyId: new Uint8Array(32).fill(1),
+      metadataHash: new Uint8Array(32),
+      signerBitmask: 0n,
+    });
+
+    const indexer = {
+      lookupTransactionByID: () => ({
+        do: async () => ({
+          transaction: {
+            txType: "appl",
+            genesisHash: GENESIS_HASH,
+            confirmedRound: 10n,
+            applicationTransaction: { applicationId: BigInt(APP_ID) },
+            logs: [log],
+          },
+        }),
+      }),
+    } as unknown as algosdk.Indexer;
+
+    const verifier = new ProofVerifier({ indexer });
+    const closed = await verifier.verifyOnChain("TX_NO_RT", {
+      expectedAppId: APP_ID,
+      expectedGenesisHash: GENESIS_HASH,
+    });
+    expect(closed.valid).toBe(false);
+    expect(closed.reason).toMatch(/roundTime/i);
+
+    const allowed = await verifier.verifyOnChain("TX_NO_RT", {
+      expectedAppId: APP_ID,
+      expectedGenesisHash: GENESIS_HASH,
+      requireRoundTime: false,
+    });
+    expect(allowed.valid).toBe(true);
+  });
+
   it("verifyOffchain verifies APC-2 Falcon-1024 and read-only legacy APC-1", async () => {
     const falcon = FalconOracleSigner.fromSeed(new Uint8Array(48).fill(5));
     const event = validatePaymentEvent({
@@ -263,6 +307,17 @@ describe("ProofVerifier", () => {
       expectedOraclePublicKey: falcon.publicKey,
     });
     expect(ok2.valid).toBe(true);
+
+    // Mismatched oracle_key_id is rejected even when expectedKeyId is omitted
+    const wrongKeyIdCred = {
+      ...cred,
+      oracle_key_id: bytesToBase64(new Uint8Array(32).fill(0xfe)),
+    };
+    const badKeyId = verifier.verifyOffchain(wrongKeyIdCred, {
+      expectedOraclePublicKey: falcon.publicKey,
+    });
+    expect(badKeyId.valid).toBe(false);
+    expect(badKeyId.reason).toMatch(/oracle_key_id mismatch/i);
 
     // Read-only legacy APC-1
     const legacyAccount = algosdk.generateAccount();

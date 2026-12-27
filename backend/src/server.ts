@@ -43,6 +43,37 @@ import { createRedactedLogger } from "./telemetry/logger.js";
 import { defaultMetrics } from "./telemetry/metrics.js";
 import { createWorkerRuntime, type WorkerRuntime } from "./worker.js";
 
+function decodeGlobalStateKey(raw: Uint8Array | string): string {
+  if (raw instanceof Uint8Array) return Buffer.from(raw).toString("utf8");
+  return Buffer.from(raw, "base64").toString("utf8");
+}
+
+async function readContractFlags(
+  algod: algosdk.Algodv2,
+  appId: number,
+): Promise<{ paused: boolean; immutable: boolean }> {
+  type GlobalStateEntry = {
+    key: Uint8Array | string;
+    value: { type: number | bigint; uint?: number | bigint };
+  };
+  const appInfo = (await algod.getApplicationByID(appId).do()) as unknown as {
+    params?: {
+      globalState?: GlobalStateEntry[];
+      "global-state"?: GlobalStateEntry[];
+    };
+  };
+  const state = appInfo.params?.globalState ?? appInfo.params?.["global-state"] ?? [];
+  let paused = false;
+  let immutable = false;
+  for (const entry of state) {
+    if (Number(entry.value.type) !== 2) continue;
+    const key = decodeGlobalStateKey(entry.key);
+    if (key === "paused") paused = BigInt(entry.value.uint ?? 0) === 1n;
+    else if (key === "immutable") immutable = BigInt(entry.value.uint ?? 0) === 1n;
+  }
+  return { paused, immutable };
+}
+
 async function main() {
   const env = loadEnv();
   const logBroadcaster = createAdminLogBroadcaster();
@@ -189,17 +220,18 @@ async function main() {
     },
     getChainStats: oracleClient
       ? async () => {
-          const [totalVerified, oracleCount, activeOracleCount] = await Promise.all([
+          const [totalVerified, oracleCount, activeOracleCount, flags] = await Promise.all([
             oracleClient.getStats(),
             oracleClient.getOracleCount(),
             oracleClient.getActiveOracleCount(),
+            readContractFlags(clients.algod, oracleClient.appId),
           ]);
           return {
             total_verified: Number(totalVerified),
             oracle_count: Number(oracleCount),
             active_oracle_count: Number(activeOracleCount),
-            paused: false,
-            immutable: false,
+            paused: flags.paused,
+            immutable: flags.immutable,
           };
         }
       : undefined,
