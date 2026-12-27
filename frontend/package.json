@@ -10,6 +10,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@algopayoracle/oracle-sdk": "*",
+    "@algorandfoundation/algokit-utils": "^9.2.3",
+    "@blockshake/defly-connect": "^1.2.1",
+    "@perawallet/connect": "^1.4.2",
+    "@txnlab/use-wallet-react": "^4.0.0",
+    "algosdk": "^3.9.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"
   },

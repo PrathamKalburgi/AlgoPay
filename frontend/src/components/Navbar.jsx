@@ -1,4 +1,6 @@
-export default function Navbar({ page }) {
+import { formatNetworkLabel } from "../lib/format";
+
+export default function Navbar({ page, network }) {
   const link = (active) => ({
     padding: "5px 14px", borderRadius: 8, cursor: "pointer",
     fontFamily: "var(--mono)", fontSize: 12, textDecoration: "none",
@@ -29,7 +31,7 @@ export default function Navbar({ page }) {
       <div style={{ display:"flex", alignItems:"center", gap:10 }}>
         <div style={{ display:"flex", alignItems:"center", gap:6, fontFamily:"var(--mono)", fontSize:11, color:"var(--text2)" }}>
           <div style={{ width:6, height:6, borderRadius:"50%", background:"var(--accent)", animation:"pulse 2s infinite" }} />
-          TestNet
+          {network ? formatNetworkLabel(network) : "…"}
         </div>
         <a href="https://github.com/PrathamKalburgi/AlgoPay-Oracle" target="_blank" rel="noreferrer" style={{ ...link(false), color:"var(--text2)" }} className="nav-link hide-on-mobile">GitHub ↗</a>
         <a href="#/demo" style={{ padding:"6px 18px", background:"var(--accent)", color:"#040810", borderRadius:8, fontWeight:700, fontSize:13, textDecoration:"none", fontFamily:"var(--sans)" }}>
