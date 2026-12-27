@@ -204,7 +204,7 @@ export function createSignerSetFromEnv(env: AppEnv): SignerSet {
       }
       primary = env.ORACLE_MNEMONIC
         ? new LocalMnemonicSigner(env.ORACLE_MNEMONIC)
-        : LocalMnemonicSigner.fromAccount(algosdk.generateAccount());
+        : new LocalMnemonicSigner(algosdk.secretKeyToMnemonic(algosdk.generateAccount().sk));
       break;
     }
   }
