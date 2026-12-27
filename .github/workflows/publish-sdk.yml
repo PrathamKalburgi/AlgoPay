@@ -1,9 +1,7 @@
 # Publishes @algopayoracle/oracle-sdk to npm using OIDC Trusted Publishing
 # (no NPM_TOKEN secret required).
 #
-# NOTE: This workflow activates once the npmjs.com Trusted Publisher for
-# @algopayoracle/oracle-sdk is linked to this GitHub repository and workflow
-# (`.github/workflows/publish-sdk.yml`) after the 72-hour npm security cooldown.
+# NOTE: Link this repository and workflow as a Trusted Publisher on npmjs.com to activate.
 
 name: Publish SDK
 

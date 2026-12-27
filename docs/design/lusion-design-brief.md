@@ -1,6 +1,6 @@
 # Lusion-Inspired Design System Brief — AlgoPay Oracle v2.0
 
-Source scouted: `https://lusion.co/` (host-verified via browser subagent, Dec 27, 2026).
+Design reference: `https://lusion.co/`
 
 ## 1. Color Palette & Hard Polarity Flips
 

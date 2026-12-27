@@ -13,6 +13,7 @@ dist/
 coverage/
 *.zip
 .superpowers/
+docs/superpowers/
 .venv/
 __pycache__/
 .pytest_cache/
