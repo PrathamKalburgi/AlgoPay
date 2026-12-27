@@ -459,7 +459,7 @@ def test_falcon_1024_e2e_verify_replay_lock_and_mbr_localnet() -> None:
 
     # 5. Sign & submit real Falcon-1024 verify_payment
     now_ts = _latest_block_timestamp(algod_client)
-    exp_ts = now_ts + 2
+    exp_ts = now_ts + 60  # safe headroom for Node signing + HTTP submit + confirm (max_ttl_secs=600)
     canonical_id = f"localnet:fal_{secrets.token_hex(6)}"
     action = "unlock"
     currency = b"INR"
