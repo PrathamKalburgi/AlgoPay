@@ -53,7 +53,7 @@ Paste a full exported `EvidenceBundle` JSON, a standalone `StatusReceipt`, an `A
 
 ### How It Fits Together
 
-![AlgoPay Architecture](docs/images/architecture-v2.1.png)
+![AlgoPay Architecture](docs/images/architecture-v2.2.png)
 
 ### Hero & Wallet Governance Views
 
