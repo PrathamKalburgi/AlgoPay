@@ -4,7 +4,7 @@ import StudioCanvas from "../components/StudioCanvas";
 import { formatNetworkLabel } from "../lib/format";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
-const REPO_URL = "https://github.com/PrathamKalburgi/AlgoPay-Oracle";
+const REPO_URL = "https://github.com/PrathamKalburgi/AlgoPay";
 const INSTALL_CMD = "npm i @algopayoracle/oracle-sdk";
 
 const DIY_WEEKS = [
@@ -53,8 +53,10 @@ const SDK_SNIPPET = `import {
   ProofVerifier,
 } from "@algopayoracle/oracle-sdk";
 
-// Off-chain-first: zero wallet, ALGO, or RPC required by default
-const client = new AlgoPayClient({ signer, anchoringEnabled: false });
+// 4-layer model: Algorand-backed finality + signed intermediate receipts
+const client = new AlgoPayClient({
+  signer, feePayer, network: "testnet", appId: 782200127,
+});
 const termsFp = computePaymentTermsFingerprint({
   method: "POST", path: "/x402/report", amount_minor: 10050, currency: "INR",
 });
@@ -111,19 +113,19 @@ const USE_CASES = [
 
 const PQ_METRICS = [
   {
-    tag: "DEFAULT · OFF-CHAIN FIRST",
-    title: "StatusReceipt v1",
-    metric: "0 ALGO",
-    unit: "required by default",
-    detail: "Domain-separated AlgoPay:StatusReceipt:v1: SHA-256 hash chains link payment to fulfillment with zero wallet setup.",
+    tag: "PRIMARY FINALITY · SCHEME 2",
+    title: "Falcon-1024 on Algorand",
+    metric: "1,700",
+    unit: "AVM opcode cost",
+    detail: "AlgoPayOracleV2 #782200127 anchors terminal payment assertions with oracle governance, scheme policies, and replay locks.",
     highlight: true,
   },
   {
-    tag: "OPT-IN ANCHOR · SCHEME 2",
-    title: "Falcon-1024 PQ",
-    metric: "1,700",
-    unit: "AVM opcode cost",
-    detail: "Optional Algorand terminal anchoring on AlgoPayOracleV2 #782200127 emitting ARC-28 PaymentVerifiedV2 logs.",
+    tag: "INTERMEDIATE · OFF-CHAIN",
+    title: "StatusReceipt v1",
+    metric: "SHA-256",
+    unit: "hash-chained trail",
+    detail: "Domain-separated AlgoPay:StatusReceipt:v1: receipts track PREPARED, PENDING, UNKNOWN, RECONCILING, and delivery attempts.",
     highlight: false,
   },
   {
@@ -131,7 +133,7 @@ const PQ_METRICS = [
     title: "Hybrid Ed25519+Falcon",
     metric: "2-sig",
     unit: "dual verification",
-    detail: "Policy threshold triggers simultaneous classical and post-quantum verification inside an opted-in anchor call.",
+    detail: "Policy threshold triggers simultaneous classical and post-quantum verification inside an on-chain anchor call.",
     highlight: false,
   },
   {
@@ -295,7 +297,7 @@ function BuildToggle() {
         }}
       >
           {[
-            ["sdk", "AlgoPay v2.0 (Off-chain first)"],
+            ["sdk", "AlgoPay (Algorand-backed)"],
             ["diy", "Build yourself (~4 weeks)"],
           ].map(([id, label]) => {
           const active = mode === id;
@@ -426,8 +428,8 @@ function BuildToggle() {
               color: "var(--ink-muted-dark)",
             }}
           >
-            <span>Domain-separated · Zero wallet default · Optional #782200127</span>
-            <span style={{ color: "var(--lime)" }}>Off-chain first · 3 axes</span>
+            <span>Domain-separated · Falcon-1024 · TestNet #782200127</span>
+            <span style={{ color: "var(--lime)" }}>4-layer model · 3 axes</span>
           </div>
         </div>
       )}
@@ -519,14 +521,15 @@ export default function LandingPage({ onHeaderThemeChange }) {
         <div className="studio-container">
           <div className="studio-grid" style={{ alignItems: "end" }}>
             <div className="col-span-5" style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-              <div className="eyebrow">AlgoPay v2.0 · Evidence &amp; Safe Recovery</div>
+              <div className="eyebrow">AlgoPay · Algorand-Backed Attestation &amp; Recovery</div>
               <h1 className="display-hero">
-                Tamper-evident payment evidence and safe recovery for agentic commerce.
+                Algorand-backed payment attestation and recovery for agentic commerce.
               </h1>
               <p className="body-lead" style={{ maxWidth: 480 }}>
-                Off-chain-first hash-chained receipts link payment to fulfillment with zero wallet
-                or ALGO needed by default. Optional Algorand anchoring via AlgoPayOracleV2{" "}
-                <code>#782200127</code> adds Falcon-1024 finality when you opt in.
+                Connects external payment evidence with fulfillment outcomes through signed{" "}
+                <code>AlgoPay:StatusReceipt:v1:</code> lifecycle receipts and Falcon-1024 proofs on{" "}
+                <code>AlgoPayOracleV2 #782200127</code>. On-chain proofs prove an authorized oracle
+                committed an assertion — not that fiat moved independently.
               </p>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", paddingTop: 4 }}>
                 <a href="#/demo" className="studio-pill studio-pill--black">
@@ -573,10 +576,10 @@ export default function LandingPage({ onHeaderThemeChange }) {
                         marginBottom: 4,
                       }}
                     >
-                      Off-Chain-First · Optional Anchor
+                      Algorand-Backed · 4-Layer Hierarchy
                     </div>
                     <div style={{ fontSize: "clamp(1rem, 1.4vw, 1.25rem)", fontWeight: 500 }}>
-                      3-Axis Evidence · Algorand {networkLabel} Optional
+                      Falcon-1024 Finality · {networkLabel} #782200127
                     </div>
                   </div>
 
@@ -1177,8 +1180,8 @@ export default function LandingPage({ onHeaderThemeChange }) {
                 ALGOPAY ORACLE
               </div>
               <p style={{ color: "var(--ink-muted-light)", fontSize: "0.9375rem", maxWidth: "34ch" }}>
-                Off-chain-first payment-to-fulfillment evidence and safe recovery for agentic
-                commerce. Optional Falcon-1024 Algorand anchoring, zero server admin keys.
+                Algorand-backed payment attestation and recovery for x402 and paid APIs. Signed
+                intermediate receipts, Falcon-1024 finality, zero server admin keys.
               </p>
             </div>
 

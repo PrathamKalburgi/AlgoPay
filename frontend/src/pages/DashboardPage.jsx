@@ -1261,7 +1261,8 @@ function LogsTab() {
 //  TAB 4 — SDK Setup (v2.0 / APC-2)
 // ─────────────────────────────────────────────────────────────────────────────
 const SDK_SNIPPETS = {
-  evidence: `// Off-chain-first StatusReceipt v1 & EvidenceBundle (zero wallet / ALGO required)
+  evidence: `// Signed off-chain lifecycle receipts (AlgoPay:StatusReceipt:v1:)
+// Use anchoringEnabled: false only for local dev/sandbox overrides.
 import {
   AlgoPayClient,
   computePaymentTermsFingerprint,
@@ -1466,11 +1467,11 @@ function SDKTab() {
           Production Env Vars (Backend)
         </div>
         {[
-          ["ALGOPAY_ANCHOR_ENABLED", "optional", "Default false (off-chain-first). Set true for opt-in #782200127 anchoring"],
+          ["ALGOPAY_ANCHOR_ENABLED", "optional", "Defaults ON when ALGO_APP_ID is set. Set false only as dev/sandbox override"],
           ["DATABASE_URL", "production", "Postgres payment_cases, status_receipts & outbox_jobs ledger"],
           ["REDIS_URL", "production", "BullMQ reconciliation/attestation queues & SSE wake-up pings"],
-          ["ALGO_APP_ID", "optional", "Required only when ALGOPAY_ANCHOR_ENABLED=true (TestNet: 782200127)"],
-          ["FEE_PAYER_MNEMONIC", "optional", "Required only when ALGOPAY_ANCHOR_ENABLED=true"],
+          ["ALGO_APP_ID", "production", "AlgoPayOracleV2 app ID (TestNet: 782200127); enables anchoring by default"],
+          ["FEE_PAYER_MNEMONIC", "production", "Required whenever anchoring is enabled"],
           ["SSE_TOKEN_SECRET", "required", "HMAC secret for scoped /orders/:id/events tokens"],
           ["ALLOWED_ORIGINS", "production", "CORS origin allowlist"],
           ["ADMIN_PORT", "optional", "Isolated operational adminApp port (default: 5001)"],

@@ -1,14 +1,19 @@
 # AlgoPay
 
-**Verifiable payment-to-fulfillment evidence for paid APIs and agentic commerce.**
+> Algorand-based payment attestation and recovery for x402 and paid APIs, using Falcon-1024 signatures and independently verifiable lifecycle evidence.
 
-An agent paid for an API call. The payment went through, but the response never arrived. What happened — and can the request be recovered without charging twice?
+AlgoPay is a blockchain-backed payment attestation layer for agentic commerce. It connects external payment evidence with fulfillment outcomes through cryptographically signed receipts and Algorand-anchored proofs. It doesn't replace payment providers or x402 facilitators; it makes their payment outcomes independently verifiable and provides a durable evidence trail when transactions or deliveries go wrong.
 
-AlgoPay is an off-chain-first evidence and recovery layer that connects payment outcomes with resource delivery. It records payment attempts, settlement outcomes, fulfillment events, retries, and refunds as signed, hash-chained receipts.
+> **Trust model:** On-chain proofs prove that an authorized oracle committed an assertion at a confirmed round — not that off-chain fiat or resource delivery moved independently.
 
-Use AlgoPay alongside your existing payment provider or x402 facilitator. No blockchain, wallet, or ALGO is required. When public verification is useful, enable optional Algorand anchoring for terminal payment proofs.
+## 4-Layer Architecture
 
-**AlgoPay does not process payments or replace facilitators. It makes the evidence around payment and fulfillment independently verifiable.**
+| Layer | Responsibility |
+|---|---|
+| **1. Payment provider / x402 facilitator** | Payment execution and authoritative settlement evidence. |
+| **2. AlgoPay backend** | Reconciliation, retries, fulfillment tracking, and transactional outbox durability. |
+| **3. Signed off-chain status receipts (`AlgoPay:StatusReceipt:v1:`)** | Intermediate/transient lifecycle events (`PREPARED`, `PENDING`, `UNKNOWN`, `RECONCILING`, delivery attempts). |
+| **4. Algorand (`AlgoPayOracleV2` + Falcon-1024)** | Primary publicly verifiable finality, oracle key governance, scheme policies, and replay protection. |
 
 [Try the Live Demo](https://algopay-oracle.vercel.app/#/demo) · [Open the Dashboard](https://algopay-oracle.vercel.app/#/dashboard) · [Live App](https://algopay-oracle.vercel.app) · [API Health](https://algopay-oracle.onrender.com/health/ready) · [SDK Download](https://github.com/PrathamKalburgi/AlgoPay/releases/tag/v2.1)
 
@@ -168,9 +173,9 @@ Payment webhook and verification routes (`/create-order`, `/verify-payment`, `/w
 - **Backend API:** https://algopay-oracle.onrender.com
 - **Optional Algorand TestNet Anchor:** [`#782200127`](https://lora.algokit.io/testnet/application/782200127) (`AlgoPayOracleV2`, AVM v12, ARC-56, Falcon-1024)
 
-### Optional Algorand Anchoring
+### Algorand Anchoring (`AlgoPayOracleV2`)
 
-Anchoring is **off by default** (`ALGOPAY_ANCHOR_ENABLED=false`). To enable on-chain final proofs, set `ALGOPAY_ANCHOR_ENABLED=true`, `ALGO_APP_ID`, and `FEE_PAYER_MNEMONIC` on the backend.
+Anchoring is **ON by default whenever `ALGO_APP_ID` is set**. Set `ALGOPAY_ANCHOR_ENABLED=false` explicitly as a dev/sandbox override. On TestNet, `AlgoPayOracleV2` (`#782200127`) provides primary publicly verifiable finality, oracle key governance, scheme policies, and replay protection.
 
 | `scheme_id` | Scheme | Public Key | Box MBR | Status |
 |---:|---|---:|---:|---|

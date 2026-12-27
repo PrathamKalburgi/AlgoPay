@@ -90,7 +90,7 @@ const RawEnvSchema = z.object({
   PORT: intFromStr(5000, 1),
   ADMIN_PORT: intFromStr(5001, 1),
   ADMIN_BIND_HOST: z.string().optional().transform((v) => v?.trim() || "127.0.0.1"),
-  ALGOPAY_ANCHOR_ENABLED: boolFromStr(false),
+  ALGOPAY_ANCHOR_ENABLED: z.string().optional(),
   ALGO_NETWORK: z.enum(["localnet", "testnet", "mainnet"]).optional().default("testnet"),
   ALGO_APP_ID: z
     .string()
@@ -150,12 +150,17 @@ export function loadEnv(raw: NodeJS.ProcessEnv = process.env): AppEnv {
 
   const d = parsed.data;
   const isProd = d.NODE_ENV === "production";
+  const anchorRaw = d.ALGOPAY_ANCHOR_ENABLED?.trim().toLowerCase();
+  const anchorEnabled =
+    anchorRaw === undefined || anchorRaw === ""
+      ? Boolean(d.ALGO_APP_ID)
+      : anchorRaw === "true" || anchorRaw === "1" || anchorRaw === "yes";
   const errors: string[] = [];
 
   if (isProd) {
     if (!d.REDIS_URL) errors.push("REDIS_URL is required in production");
     if (!d.DATABASE_URL) errors.push("DATABASE_URL is required in production");
-    if (d.ALGOPAY_ANCHOR_ENABLED) {
+    if (anchorEnabled) {
       if (!d.ALGO_APP_ID) {
         errors.push("ALGO_APP_ID is required in production when ALGOPAY_ANCHOR_ENABLED=true");
       }
@@ -204,7 +209,7 @@ export function loadEnv(raw: NodeJS.ProcessEnv = process.env): AppEnv {
     PORT: d.PORT,
     ADMIN_PORT: d.ADMIN_PORT,
     ADMIN_BIND_HOST: d.ADMIN_BIND_HOST,
-    ALGOPAY_ANCHOR_ENABLED: d.ALGOPAY_ANCHOR_ENABLED,
+    ALGOPAY_ANCHOR_ENABLED: anchorEnabled,
     ALGO_NETWORK: d.ALGO_NETWORK,
     ALGO_APP_ID: d.ALGO_APP_ID,
     FEE_PAYER_MNEMONIC: d.FEE_PAYER_MNEMONIC,

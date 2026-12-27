@@ -51,7 +51,7 @@ export const ATTESTATION_STATES = new Set([
 ]);
 
 const ALLOWED_RECEIPT_SCHEMES = new Set([1, 2, 4]); // Scheme 3 (BLS12-381) deferred/excluded
-const HEX32_RE = /^[0-9a-f]{64}$/i;
+const HEX32_RE = /^[0-9a-f]{64}$/;
 const textEncoder = new TextEncoder();
 
 export function isCompensatingAction(action) {
@@ -128,27 +128,10 @@ function normalizeBytes32(value, fieldName) {
     return value;
   }
   const raw = String(value ?? "").trim();
-  const cleanHex = raw.replace(/^0x/i, "");
-  if (HEX32_RE.test(cleanHex)) {
-    return hexToBytes(cleanHex);
+  if (HEX32_RE.test(raw)) {
+    return hexToBytes(raw);
   }
-  if (fieldName === "oracle_key_id" && raw.length > 0) {
-    try {
-      const bin = atob(raw.replace(/-/g, "+").replace(/_/g, "/"));
-      if (bin.length === 32) {
-        const out = new Uint8Array(32);
-        for (let i = 0; i < 32; i++) out[i] = bin.charCodeAt(i);
-        return out;
-      }
-    } catch {
-      /* fall through to error */
-    }
-  }
-  throw new Error(
-    fieldName === "oracle_key_id"
-      ? `${fieldName} must be a 64-char hex string or standard base64 decoding to 32 bytes`
-      : `${fieldName} must be a 32-byte lowercase hex string`,
-  );
+  throw new Error(`${fieldName} must be a canonical 64-char lowercase hex string`);
 }
 
 function len16Utf8(value) {

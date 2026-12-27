@@ -1065,8 +1065,10 @@ export default function DemoPage() {
               Simulate → Recover → Verify Chain
             </h1>
             <p style={{ color: "var(--ink-muted-light)", fontSize: "0.9375rem" }}>
-              Zero wallet or payment popup required. Every receipt is hash-chained under{" "}
-              <code>AlgoPay:StatusReceipt:v1:</code>.
+              Simulates payment execution, backend recovery, signed{" "}
+              <code>AlgoPay:StatusReceipt:v1:</code> lifecycle receipts, and Algorand{" "}
+              <code>#782200127</code> terminal anchoring. On-chain proofs prove an authorized oracle
+              committed an assertion, not that fiat moved independently.
             </p>
           </div>
 
@@ -1139,7 +1141,7 @@ export default function DemoPage() {
               style={{ width: 16, height: 16, accentColor: "var(--blue)" }}
             />
             <span>
-              Optional Algorand Anchor (<strong>#{OPTIONAL_ANCHOR_APP_ID}</strong>)
+              Algorand Finality Anchor (<strong>#{OPTIONAL_ANCHOR_APP_ID}</strong>) — off by default in browser sandbox
             </span>
           </label>
 
@@ -1400,8 +1402,8 @@ export default function DemoPage() {
                     {txId
                       ? `On-chain txId: ${shortHash(txId, 20)}`
                       : anchoringEnabled
-                        ? `Local sim preview for #${OPTIONAL_ANCHOR_APP_ID} — no on-chain txId broadcast.`
-                        : "Off-chain only (SKIPPED_OFFCHAIN_ONLY) — 0 ALGO spent."}
+                        ? `Sandbox preview for #${OPTIONAL_ANCHOR_APP_ID} — no on-chain txId broadcast locally.`
+                        : "Sandbox override (SKIPPED_OFFCHAIN_ONLY) — toggle above for TestNet #782200127 anchoring."}
                   </div>
                 </div>
               )}

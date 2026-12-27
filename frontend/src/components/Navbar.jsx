@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { formatNetworkLabel } from "../lib/format";
 
 const SDK_INSTALL_CMD = "npm i @algopayoracle/oracle-sdk";
-const REPO_URL = "https://github.com/PrathamKalburgi/AlgoPay-Oracle";
+const REPO_URL = "https://github.com/PrathamKalburgi/AlgoPay";
 
 function BrandMark() {
   return (

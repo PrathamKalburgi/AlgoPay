@@ -22,17 +22,17 @@ function validProdEnv(overrides: Record<string, string | undefined> = {}): NodeJ
 }
 
 describe("loadEnv", () => {
-  it("accepts a complete production environment and defaults ALGOPAY_ANCHOR_ENABLED to false", () => {
+  it("accepts a complete production environment and defaults ALGOPAY_ANCHOR_ENABLED to true when ALGO_APP_ID is set", () => {
     const env = loadEnv(validProdEnv());
     expect(env.NODE_ENV).toBe("production");
-    expect(env.ALGOPAY_ANCHOR_ENABLED).toBe(false);
+    expect(env.ALGOPAY_ANCHOR_ENABLED).toBe(true);
     expect(env.ALGO_APP_ID).toBe(482910482);
     expect(env.DEMO_MODE).toBe(false);
     expect(env.RUN_EMBEDDED_WORKER).toBe(false);
     expect(env.ALLOWED_ORIGINS).toEqual(["https://app.algopay.dev"]);
   });
 
-  it("allows production off-chain-first startup without ALGO_APP_ID or FEE_PAYER_MNEMONIC when ALGOPAY_ANCHOR_ENABLED=false", () => {
+  it("allows explicit ALGOPAY_ANCHOR_ENABLED=false dev/sandbox override without ALGO_APP_ID or FEE_PAYER_MNEMONIC", () => {
     const env = loadEnv(
       validProdEnv({
         ALGOPAY_ANCHOR_ENABLED: "false",
@@ -45,6 +45,17 @@ describe("loadEnv", () => {
     expect(env.FEE_PAYER_MNEMONIC).toBeNull();
   });
 
+  it("disables anchoring by default only when ALGO_APP_ID is unset (and supports explicit false even if ALGO_APP_ID is set)", () => {
+    const overridden = loadEnv(validProdEnv({ ALGOPAY_ANCHOR_ENABLED: "false" }));
+    expect(overridden.ALGOPAY_ANCHOR_ENABLED).toBe(false);
+    expect(overridden.ALGO_APP_ID).toBe(482910482);
+
+    const unsetApp = loadEnv(
+      validProdEnv({ ALGO_APP_ID: undefined, FEE_PAYER_MNEMONIC: undefined }),
+    );
+    expect(unsetApp.ALGOPAY_ANCHOR_ENABLED).toBe(false);
+  });
+
   it("fails fast in production listing every missing required key when ALGOPAY_ANCHOR_ENABLED=true", () => {
     expect(() =>
       loadEnv({
@@ -55,19 +66,18 @@ describe("loadEnv", () => {
     ).toThrowError(/REDIS_URL[\s\S]*DATABASE_URL[\s\S]*ALGO_APP_ID[\s\S]*FEE_PAYER_MNEMONIC[\s\S]*SSE_TOKEN_SECRET[\s\S]*ALLOWED_ORIGINS[\s\S]*DEMO_MODE/);
   });
 
-  it("fails fast in production without requiring Algorand keys when ALGOPAY_ANCHOR_ENABLED defaults to false", () => {
+  it("requires FEE_PAYER_MNEMONIC automatically in production when ALGO_APP_ID is set", () => {
     let errMsg = "";
     try {
       loadEnv({
         NODE_ENV: "production",
+        ALGO_APP_ID: "782200127",
         DEMO_MODE: "true",
       });
     } catch (err) {
       errMsg = err instanceof Error ? err.message : String(err);
     }
-    expect(errMsg).toMatch(/REDIS_URL[\s\S]*DATABASE_URL[\s\S]*SSE_TOKEN_SECRET[\s\S]*ALLOWED_ORIGINS[\s\S]*DEMO_MODE/);
-    expect(errMsg).not.toContain("ALGO_APP_ID");
-    expect(errMsg).not.toContain("FEE_PAYER_MNEMONIC");
+    expect(errMsg).toMatch(/REDIS_URL[\s\S]*DATABASE_URL[\s\S]*FEE_PAYER_MNEMONIC[\s\S]*SSE_TOKEN_SECRET[\s\S]*ALLOWED_ORIGINS[\s\S]*DEMO_MODE/);
   });
 
   it("rejects DEMO_MODE=true in production even when all other vars are set", () => {
