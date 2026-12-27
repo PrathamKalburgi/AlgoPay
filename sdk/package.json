@@ -1,6 +1,6 @@
 {
   "name": "@algopayoracle/oracle-sdk",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "description": "Programmable post-quantum payment oracle SDK (APC-2) — bridge fiat payments to Algorand smart contracts",
   "main": "./dist/index.cjs",

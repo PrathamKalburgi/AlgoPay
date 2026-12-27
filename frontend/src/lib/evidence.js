@@ -144,7 +144,11 @@ function normalizeBytes32(value, fieldName) {
       /* fall through to error */
     }
   }
-  throw new Error(`${fieldName} must be a 32-byte lowercase hex string`);
+  throw new Error(
+    fieldName === "oracle_key_id"
+      ? `${fieldName} must be a 64-char hex string or standard base64 decoding to 32 bytes`
+      : `${fieldName} must be a 32-byte lowercase hex string`,
+  );
 }
 
 function len16Utf8(value) {
