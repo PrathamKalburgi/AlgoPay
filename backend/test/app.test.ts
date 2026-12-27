@@ -7,8 +7,9 @@ import { InMemoryOrderStore } from "@algopayoracle/oracle-sdk/stores";
 import { createPublicApp } from "../src/app.js";
 import { loadEnv } from "../src/config/env.js";
 import { InMemorySettlementRepo } from "../src/db/settlementRepo.js";
+import { mintSseToken } from "../src/middleware/sseAuth.js";
 import { InlineSettlementQueue } from "../src/queue/settlementQueue.js";
-import { InMemoryOrderEventBus } from "../src/services/eventBus.js";
+import { InMemoryOrderEventBus, type OrderPipelineEvent } from "../src/services/eventBus.js";
 import { createMetricsRegistry } from "../src/telemetry/metrics.js";
 
 function setupTestApp() {
@@ -219,6 +220,78 @@ describe("public app routes", () => {
     expect(repeatWh.status).toBe(200);
     expect(repeatWh.body.deduplicated).toBe(true);
     expect(enqueueSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("backfills order_id and emits current status event when /webhook/razorpay wins race before /verify-payment", async () => {
+    const { app, env, orderStore, enqueueSpy, settlementRepo, eventBus } = setupTestApp();
+    const orderId = "order_wh_first";
+    const paymentId = "pay_wh_first";
+    await orderStore.set(orderId, {
+      amount_minor: 15000,
+      currency: "INR",
+      action: "unlock",
+      metadata_hash_hex: "00".repeat(32),
+    });
+
+    const sseToken = mintSseToken(orderId, env.SSE_TOKEN_SECRET, 300);
+    const seenEvents: OrderPipelineEvent[] = [];
+    eventBus.subscribeOrder(orderId, (ev) => seenEvents.push(ev));
+
+    const whPayload = JSON.stringify({
+      event: "payment.captured",
+      payload: {
+        payment: {
+          entity: {
+            id: paymentId,
+            amount: 15000,
+            currency: "INR",
+            notes: { action: "unlock", metadata_hash: "00".repeat(32) },
+          },
+        },
+      },
+    });
+    const whSig = crypto
+      .createHmac("sha256", "rzp_whsec_123")
+      .update(whPayload)
+      .digest("hex");
+
+    const whRes = await request(app)
+      .post("/webhook/razorpay")
+      .set("Content-Type", "application/json")
+      .set("X-Razorpay-Signature", whSig)
+      .send(whPayload);
+    expect(whRes.status).toBe(200);
+    expect(whRes.body.deduplicated).toBe(false);
+    expect(enqueueSpy).toHaveBeenCalledTimes(1);
+
+    // Initially webhook row has order_id = null
+    expect((await settlementRepo.findByCanonicalId(`razorpay:${paymentId}`))?.order_id).toBeNull();
+
+    // Now client /verify-payment arrives second
+    const clientSig = crypto
+      .createHmac("sha256", "rzp_secret_123")
+      .update(`${orderId}|${paymentId}`)
+      .digest("hex");
+    const clientRes = await request(app).post("/verify-payment").send({
+      razorpay_order_id: orderId,
+      razorpay_payment_id: paymentId,
+      razorpay_signature: clientSig,
+    });
+    expect(clientRes.status).toBe(202);
+    expect(clientRes.body.deduplicated).toBe(true);
+    expect(enqueueSpy).toHaveBeenCalledTimes(1);
+
+    // order_id is now backfilled and /orders/:orderId/status returns the settlement
+    const byOrder = await settlementRepo.findByOrderId(orderId);
+    expect(byOrder?.canonical_id).toBe(`razorpay:${paymentId}`);
+    expect(seenEvents.at(-1)?.status).toBe("queued");
+
+    const statusRes = await request(app).get(
+      `/orders/${orderId}/status?token=${encodeURIComponent(sseToken)}`,
+    );
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.canonical_id).toBe(`razorpay:${paymentId}`);
+    expect(statusRes.body.status).toBe("queued");
   });
 
   it("returns 413 cleanly on oversized /webhook/* body", async () => {

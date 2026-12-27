@@ -73,6 +73,7 @@ export interface PgQueryLike {
 export interface SettlementRepo {
   insertIdempotent(input: SettlementInsertInput): Promise<{ inserted: boolean; row: SettlementRow }>;
   updateStatus(canonicalId: string, patch: SettlementUpdatePatch): Promise<SettlementRow | null>;
+  attachOrderIdIfNull(canonicalId: string, orderId: string): Promise<SettlementRow | null>;
   findByCanonicalId(canonicalId: string): Promise<SettlementRow | null>;
   findByOrderId(orderId: string): Promise<SettlementRow | null>;
   listRecent(filters?: SettlementListFilters): Promise<SettlementRow[]>;
@@ -192,6 +193,20 @@ export class PostgresSettlementRepo implements SettlementRepo {
     const res = await this.db.query(
       `UPDATE settlements SET ${sets.join(", ")} WHERE canonical_id = $${params.length} RETURNING *`,
       params,
+    );
+    return res.rows[0] ? mapPgRow(res.rows[0]) : null;
+  }
+
+  async attachOrderIdIfNull(
+    canonicalId: string,
+    orderId: string,
+  ): Promise<SettlementRow | null> {
+    const res = await this.db.query(
+      `UPDATE settlements
+       SET order_id = $2, updated_at = NOW()
+       WHERE canonical_id = $1 AND order_id IS NULL
+       RETURNING *`,
+      [canonicalId, orderId],
     );
     return res.rows[0] ? mapPgRow(res.rows[0]) : null;
   }
@@ -317,6 +332,21 @@ export class InMemorySettlementRepo implements SettlementRepo {
     const updated: SettlementRow = {
       ...existing,
       ...patch,
+      updated_at: new Date(),
+    };
+    this.rows.set(canonicalId, updated);
+    return { ...updated };
+  }
+
+  async attachOrderIdIfNull(
+    canonicalId: string,
+    orderId: string,
+  ): Promise<SettlementRow | null> {
+    const existing = this.rows.get(canonicalId);
+    if (!existing || existing.order_id !== null) return null;
+    const updated: SettlementRow = {
+      ...existing,
+      order_id: orderId,
       updated_at: new Date(),
     };
     this.rows.set(canonicalId, updated);

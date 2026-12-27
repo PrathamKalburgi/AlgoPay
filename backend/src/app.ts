@@ -416,15 +416,38 @@ export function createPublicApp(deps: PublicAppDeps): Express {
     }
 
     metrics.dedupeHitsTotal.inc({ source: "verify-payment", provider: event.provider });
-    if (row.status === "confirmed") {
+    let current = row;
+    if (effectiveOrderId && !current.order_id) {
+      const attached = await settlementRepo.attachOrderIdIfNull(
+        current.canonical_id,
+        effectiveOrderId,
+      );
+      if (attached) {
+        current = attached;
+      } else {
+        current = (await settlementRepo.findByCanonicalId(current.canonical_id)) ?? current;
+      }
+      if (current.status !== "confirmed") {
+        const step = current.status === "dead_letter" ? "failed" : current.status;
+        await eventBus.publish({
+          order_id: effectiveOrderId,
+          canonical_id: current.canonical_id,
+          step,
+          status: step,
+          ts: new Date().toISOString(),
+        });
+      }
+    }
+
+    if (current.status === "confirmed") {
       res.status(200).json({
         success: true,
         deduplicated: true,
-        canonical_id: row.canonical_id,
-        status: row.status,
-        txId: row.tx_id,
-        apc2: row.apc2_json,
-        explorerUrl: row.tx_id ? `${oracleInfo.explorer_base}/transaction/${row.tx_id}` : null,
+        canonical_id: current.canonical_id,
+        status: current.status,
+        txId: current.tx_id,
+        apc2: current.apc2_json,
+        explorerUrl: current.tx_id ? `${oracleInfo.explorer_base}/transaction/${current.tx_id}` : null,
       });
       return;
     }
@@ -432,8 +455,8 @@ export function createPublicApp(deps: PublicAppDeps): Express {
     res.status(202).json({
       accepted: true,
       deduplicated: true,
-      canonical_id: row.canonical_id,
-      status: row.status,
+      canonical_id: current.canonical_id,
+      status: current.status,
       jobId,
     });
   });
