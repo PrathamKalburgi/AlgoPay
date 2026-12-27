@@ -1,6 +1,6 @@
 # Why AlgoPay Tracks Evidence & Safe Recovery
 
-AlgoPay v2.1 is built around a simple problem: **payment APIs tell you when a payment starts, not always what happened afterward.**
+AlgoPay v2.2 is built around a simple problem: **payment APIs tell you when a payment starts, not always what happened afterward.**
 
 This document explains how AlgoPay combines **Algorand-backed terminal finality** (`AlgoPayOracleV2` + Falcon-1024) with **signed off-chain lifecycle receipts** (`AlgoPay:StatusReceipt:v1:`) for safe recovery and complete evidence trails.
 
@@ -21,24 +21,24 @@ Without a clear, tamper-evident trail connecting **payment**, **delivery**, and 
 
 ---
 
-## 2. How AlgoPay evolved (v1.1 → v2.0 → v2.1)
+## 2. How AlgoPay evolved (v1.1 → v2.0 → v2.2)
 
 | Version | Main focus | What changed and why |
 |---|---|---|
 | **v1.1** | Initial fiat-to-Algorand oracle (`APC-1`, Ed25519) | Required putting every payment proof on Algorand. Limited to Ed25519 keys, un-delimited signing buffers without `genesis_hash` binding, fixed-size box keys, unrotatable creator admin custody, and currency-blind minimum amounts. |
 | **v2.0** | Hardened, post-quantum on-chain oracle (`APC-2`, `AlgoPayOracleV2`) | Fixed the v1.1 bugs and introduced length-prefixed, `genesis_hash`-bound `APC-2` credentials with Falcon-1024 as the default scheme (`scheme_id = 2`), Hybrid Ed25519+Falcon-1024 (`scheme_id = 4`), ARC-28 `PaymentVerifiedV2` log verification (instead of `txn.note`), direct wallet governance (zero server admin keys), a decoupled Ed25519 hot fee-payer, per-currency policy boxes, reclaimable replay-lock MBR, and BullMQ + Postgres deduplication. |
-| **v2.1** *(current)* | Algorand-backed attestation & safe recovery (`StatusReceipt` + Falcon-1024 finality) | Keeps everything from v2.0's `AlgoPayOracleV2` and `APC-2` layers, and adds a complete lifecycle evidence trail (`evidence_events`, hash-chained `status_receipts`, transactional outbox, read-only reconciliation workers, and `EvidenceBundle` exports). Algorand anchoring is **on by default whenever `ALGO_APP_ID` is set** (`ALGOPAY_ANCHOR_ENABLED=false` is an explicit dev/sandbox override). |
+| **v2.2** *(current)* | Algorand-backed attestation & safe recovery (`StatusReceipt` + Falcon-1024 finality) | Keeps everything from v2.0's `AlgoPayOracleV2` and `APC-2` layers, and adds a complete lifecycle evidence trail (`evidence_events`, hash-chained `status_receipts`, transactional outbox, read-only reconciliation workers, and `EvidenceBundle` exports). Algorand anchoring is **on by default whenever `ALGO_APP_ID` is set** (`ALGOPAY_ANCHOR_ENABLED=false` is an explicit dev/sandbox override). |
 
 ---
 
-## 3. Why off-chain-first?
+## 3. Why a 4-layer model (off-chain lifecycle + Algorand finality)?
 
-Putting every intermediate payment state on a blockchain adds cost, latency, and adoption friction for no real benefit:
+Putting every intermediate payment state on a blockchain adds cost and latency without improving recovery:
 
-- **Zero setup barrier:** Teams can adopt AlgoPay without creating an Algorand wallet, funding ALGO, or deploying a smart contract. The signed hash chain lives in PostgreSQL and can be verified anywhere with the SDK (`@algopayoracle/oracle-sdk/verify`).
-- **Intermediate states don't belong on-chain:** States like `PREPARED`, `UNKNOWN`, `SETTLEMENT_PENDING`, `RECONCILING`, `DELIVERY_UNCONFIRMED`, and `MANUAL_REVIEW` are operational facts while a case is still moving. Anchoring only happens when a payment reaches `SETTLED` **and** anchoring is turned on.
+- **Intermediate states stay off-chain:** States like `PREPARED`, `UNKNOWN`, `SETTLEMENT_PENDING`, `RECONCILING`, `DELIVERY_UNCONFIRMED`, and `MANUAL_REVIEW` are operational facts while a case is still moving. They are recorded as signed `AlgoPay:StatusReceipt:v1:` receipts in PostgreSQL.
 - **No lost events during outages:** Every transition writes its evidence event, signed receipt, updated case projection, and outbox job inside a single PostgreSQL transaction. A Redis outage pauses queue delivery without losing committed evidence.
-- **Optional compliance-grade anchor:** When you *do* want an independent, post-quantum public anchor (Falcon-1024 via `AlgoPayOracleV2`), flip `ALGOPAY_ANCHOR_ENABLED=true` and settle final proofs to Algorand (TestNet app `#782200127`).
+- **Algorand provides publicly verifiable finality:** When a payment reaches `SETTLED`, AlgoPay anchors the terminal Falcon-1024 `APC-2` proof on `AlgoPayOracleV2` (`#782200127`) by default whenever `ALGO_APP_ID` is set. Set `ALGOPAY_ANCHOR_ENABLED=false` only as an explicit dev/sandbox override.
+- **Honest trust model:** On-chain proofs prove that an authorized oracle committed an assertion at a confirmed round — not that off-chain fiat or resource delivery moved independently.
 
 ---
 

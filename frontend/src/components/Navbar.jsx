@@ -186,7 +186,7 @@ export default function Navbar({ page, network, headerTheme = "light" }) {
                   marginBottom: 8,
                 }}
               >
-                Evidence &amp; Attestation SDK v2.1
+                Evidence &amp; Attestation SDK v2.2
               </div>
               <button
                 type="button"

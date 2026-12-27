@@ -46,7 +46,7 @@ const SCENARIOS = [
     title: "Instant Settle & Deliver",
     badge: "BASELINE",
     teaser:
-      "Clean lifecycle transition from PREPARED to SETTLED and DELIVERED, with optional Falcon-1024 Algorand anchoring on AlgoPayOracleV2 #782200127.",
+      "Clean lifecycle transition from PREPARED to SETTLED and DELIVERED, anchoring the terminal proof with Falcon-1024 on AlgoPayOracleV2 #782200127.",
     action: "unlock",
   },
 ];
@@ -846,7 +846,7 @@ export default function DemoPage() {
           attestationState: "SUBMITTED",
           sourceEventId: `att_sub_${caseMeta.case_id}`,
           evidencePayload: { simulated_anchor: true, app_id: OPTIONAL_ANCHOR_APP_ID, note: "local preview — no broadcast" },
-          log: `Optional anchor preview submitted (#${OPTIONAL_ANCHOR_APP_ID}, no on-chain txId)`,
+          log: `Anchor preview submitted (#${OPTIONAL_ANCHOR_APP_ID}, no on-chain txId)`,
           logCat: "anchor",
         },
         {
@@ -1450,7 +1450,7 @@ export default function DemoPage() {
                     Unlocked Agentic Report Artifact
                   </div>
                   <div style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: 4 }}>
-                    AlgoPay v2.1 Payment-to-Fulfillment Brief
+                    AlgoPay v2.2 Payment-to-Fulfillment Brief
                   </div>
                   <p style={{ fontSize: "0.82rem", color: "var(--ink-muted-light)", lineHeight: 1.55 }}>
                     Canonical digest bound to <code>{shortHash(caseMeta?.payment_terms_fingerprint, 14)}</code>.

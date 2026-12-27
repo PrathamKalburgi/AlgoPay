@@ -37,9 +37,9 @@ const DIY_WEEKS = [
   },
   {
     week: "Week 04",
-    title: "Optional PQ Anchoring",
+    title: "Algorand PQ Finality",
     items: [
-      "Opt-in AlgoPayOracleV2 #782200127 terminal proofs",
+      "AlgoPayOracleV2 #782200127 terminal proofs",
       "Wire Falcon-1024 & Hybrid policy masks (no BLS)",
       "Add cursor-based SSE replay & bundle verifier UI",
     ],
@@ -70,7 +70,7 @@ const PIPELINE_STEPS = [
   { step: "02", title: "3-Axis Ledger", sub: "Payment · Fulfillment · Anchor" },
   { step: "03", title: "StatusReceipt v1", sub: "AlgoPay:StatusReceipt:v1: chain" },
   { step: "04", title: "Safe Recovery", sub: "Reconcile · zero 2nd charge" },
-  { step: "05", title: "Optional Anchor", sub: "#782200127 · Falcon-1024 PQ" },
+  { step: "05", title: "Algorand Finality", sub: "#782200127 · Falcon-1024 PQ" },
 ];
 
 const USE_CASES = [
@@ -103,9 +103,9 @@ const USE_CASES = [
   },
   {
     id: "anchor",
-    meta: "OPTIONAL · TESTNET APP #782200127",
+    meta: "FINALITY · TESTNET APP #782200127",
     title: "Algorand PQ Anchoring",
-    body: "Opt in to terminal Falcon-1024 anchoring via AlgoPayOracleV2 and ARC-28 PaymentVerifiedV2 events whenever public on-chain finality is needed.",
+    body: "Primary terminal Falcon-1024 attestation via AlgoPayOracleV2 and ARC-28 PaymentVerifiedV2 events for publicly verifiable finality.",
     href: "#/dashboard",
     art: "vote",
   },
@@ -396,7 +396,7 @@ function BuildToggle() {
                 oracle.ts
               </span>
               <span style={{ fontFamily: "var(--mono)", fontSize: "0.72rem", color: "var(--ink-muted-dark)" }}>
-                @algopayoracle/oracle-sdk v2.1
+                @algopayoracle/oracle-sdk v2.2
               </span>
             </div>
             <CopyButton text={SDK_SNIPPET} label="Copy snippet" />
@@ -784,7 +784,7 @@ export default function LandingPage({ onHeaderThemeChange }) {
             <div className="col-span-5">
               <p className="body-lead">
                 Compare building 3-axis recovery state machines, hash-chained receipts, and outbox
-                reconcilers from scratch against dropping in AlgoPay v2.1.
+                reconcilers from scratch against dropping in AlgoPay v2.2.
               </p>
             </div>
           </div>
@@ -960,7 +960,7 @@ export default function LandingPage({ onHeaderThemeChange }) {
                     marginBottom: 20,
                   }}
                 >
-                  ALGOPAY v2.1 · 3-AXIS EVIDENCE
+                  ALGOPAY v2.2 · 3-AXIS EVIDENCE
                 </div>
                 {[
                   "PaymentState, FulfillmentState & AttestationState persisted separately",
@@ -1004,7 +1004,7 @@ export default function LandingPage({ onHeaderThemeChange }) {
                     color: "var(--lime)",
                   }}
                 >
-                  Guarantee: append-only history &amp; optional #782200127 finality
+                  Guarantee: append-only history &amp; #782200127 Algorand finality
                 </div>
               </div>
             </div>
@@ -1126,7 +1126,7 @@ export default function LandingPage({ onHeaderThemeChange }) {
             </a>
           </div>
 
-          <CrosshairRail label="Telemetry & Optional Anchor" style={{ marginBottom: 24 }} />
+          <CrosshairRail label="Telemetry & Algorand Finality" style={{ marginBottom: 24 }} />
 
           <div
             style={{
@@ -1139,8 +1139,8 @@ export default function LandingPage({ onHeaderThemeChange }) {
             {[
               ["TOTAL VERIFIED", stats?.total_verified ?? "—"],
               ["ACTIVE ORACLES", stats?.active_oracle_count ?? stats?.oracle_count ?? "—"],
-              ["DEFAULT MODE", "Off-Chain"],
-              ["OPT-IN APP ID", stats?.app_id ? `#${stats.app_id}` : "#782200127"],
+              ["DEFAULT MODE", "Algorand-Backed"],
+              ["ANCHOR APP ID", stats?.app_id ? `#${stats.app_id}` : "#782200127"],
             ].map(([label, value]) => (
               <div key={label} style={{ paddingBlock: 12 }}>
                 <div

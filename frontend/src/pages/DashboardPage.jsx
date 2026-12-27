@@ -180,7 +180,7 @@ function TxnsTab({ stats }) {
           label="Anchored Verified"
           value={stats?.total_verified ?? "—"}
           accent="var(--ok-ink)"
-          sub={stats?.network ? `optional ${networkLabel}` : "off-chain default"}
+          sub={stats?.network ? `on ${networkLabel}` : "Algorand finality"}
         />
         <StatCard
           label="Recovery Cases"
@@ -193,10 +193,10 @@ function TxnsTab({ stats }) {
           sub="Falcon + Hybrid registry"
         />
         <StatCard
-          label="Optional Anchor App"
+          label="Anchor App"
           value={stats?.app_id ? `#${stats.app_id}` : `#${OPTIONAL_ANCHOR_APP_ID}`}
           accent="var(--blue)"
-          sub="AlgoPayOracleV2 (opt-in)"
+          sub="AlgoPayOracleV2 (default ON)"
         />
       </div>
 
@@ -1216,7 +1216,7 @@ function LogsTab() {
           {visible.length === 0 && (
             <div style={{ color: "var(--ink-muted-dark)", padding: "20px 0" }}>
               Enter your private adminApp stream URL and short-lived session token above, then click
-              Connect. Public unauthenticated /events is disabled in v2.1.
+              Connect. Public unauthenticated /events is disabled in v2.2.
             </div>
           )}
           {visible.map((l, i) => (
@@ -1258,7 +1258,7 @@ function LogsTab() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  TAB 4 — SDK Setup (v2.1 / StatusReceipt + APC-2)
+//  TAB 4 — SDK Setup (v2.2 / StatusReceipt + APC-2)
 // ─────────────────────────────────────────────────────────────────────────────
 const SDK_SNIPPETS = {
   evidence: `// Signed off-chain lifecycle receipts (AlgoPay:StatusReceipt:v1:)
@@ -1292,7 +1292,7 @@ const receipt = await client.signStatusReceipt({
 const verified = verifyEvidenceBundle(bundle, { expectedOraclePublicKey });
 console.log(verified.valid, isCompensatingAction("refund:manual"));`,
 
-  node: `// Optional Algorand TestNet anchoring (AlgoPayOracleV2 #782200127)
+  node: `// Algorand TestNet finality anchoring (AlgoPayOracleV2 #782200127)
 import {
   AlgoPayClient,
   FalconOracleSigner,

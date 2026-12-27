@@ -15,7 +15,7 @@ AlgoPay is a blockchain-backed payment attestation layer for agentic commerce. I
 | **3. Signed off-chain status receipts (`AlgoPay:StatusReceipt:v1:`)** | Intermediate/transient lifecycle events (`PREPARED`, `PENDING`, `UNKNOWN`, `RECONCILING`, delivery attempts). |
 | **4. Algorand (`AlgoPayOracleV2` + Falcon-1024)** | Primary publicly verifiable finality, oracle key governance, scheme policies, and replay protection. |
 
-[Try the Live Demo](https://algopay-oracle.vercel.app/#/demo) · [Open the Dashboard](https://algopay-oracle.vercel.app/#/dashboard) · [Live App](https://algopay-oracle.vercel.app) · [API Health](https://algopay-oracle.onrender.com/health/ready) · [SDK Download](https://github.com/PrathamKalburgi/AlgoPay/releases/tag/v2.1)
+[Try the Live Demo](https://algopay-oracle.vercel.app/#/demo) · [Open the Dashboard](https://algopay-oracle.vercel.app/#/dashboard) · [Live App](https://algopay-oracle.vercel.app) · [API Health](https://algopay-oracle.onrender.com/health/ready) · [SDK Download](https://github.com/PrathamKalburgi/AlgoPay/releases/tag/v2.2)
 
 ---
 
@@ -43,7 +43,7 @@ No wallet or payment card needed. Run **Flow A** to watch a payment succeed, dro
 
 ![Oracle Dashboard](docs/images/dashboard-v2.2.png)
 
-Every case tracks money, delivery, and optional blockchain anchoring separately so one failure never hides another.
+Every case tracks money, delivery, and Algorand anchoring separately so one failure never hides another.
 
 ### 3. Verify Any Proof in the Browser
 
@@ -63,7 +63,7 @@ Paste a full exported `EvidenceBundle` JSON, a standalone `StatusReceipt`, an `A
 
 ![Wallet Governance](docs/images/wallet-governance.png)
 
-> Optional Algorand contract management runs directly from Pera, Defly, or Lute — no admin private keys live on the server.
+> Algorand contract management runs directly from Pera, Defly, or Lute — no admin private keys live on the server.
 
 ---
 
@@ -73,7 +73,7 @@ Paste a full exported `EvidenceBundle` JSON, a standalone `StatusReceipt`, an `A
 2. **Track three independent states:**
    - **`PaymentState`** — did the money settle? (`PREPARED` → `SUBMITTED` → `SETTLEMENT_PENDING` / `UNKNOWN` → `RECONCILING` → `SETTLED` / `FAILED` / `MANUAL_REVIEW`, plus refunds/disputes)
    - **`FulfillmentState`** — did the buyer receive what they paid for? (`NOT_STARTED` → `IN_PROGRESS` → `DELIVERY_UNCONFIRMED` → `DELIVERED` / `FAILED` / `REMEDY_REQUIRED` / `REMEDIED`)
-   - **`AttestationState`** — was it anchored on Algorand? (`SKIPPED_OFFCHAIN_ONLY` by default, or `QUEUED` → `SUBMITTED` → `CONFIRMED` / `FAILED`)
+   - **`AttestationState`** — was it anchored on Algorand? (`NOT_REQUESTED` → `QUEUED` → `SUBMITTED` → `CONFIRMED` / `FAILED` by default, or `SKIPPED_OFFCHAIN_ONLY` in dev/sandbox override)
 3. **Retry safely:** a timeout or dropped response never starts a second payment. A background `reconciliationWorker` checks the real status with read-only lookups and escalates unresolved cases to `MANUAL_REVIEW`.
 4. **Keep proofs honest:**
    - Lifecycle receipts (`"AlgoPay:StatusReceipt:v1:"`) are strictly separated from final payment proofs (`"AlgoPay:APC2:"`). A `PENDING`, `UNKNOWN`, or `REFUND_CONFIRMED` receipt **never** verifies as a valid payment proof.
@@ -88,10 +88,10 @@ Paste a full exported `EvidenceBundle` JSON, a standalone `StatusReceipt`, an `A
 ### Install the SDK
 
 ```bash
-npm install https://github.com/PrathamKalburgi/AlgoPay/releases/download/v2.1/algopayoracle-oracle-sdk-2.1.0.tgz
+npm install https://github.com/PrathamKalburgi/AlgoPay/releases/download/v2.2/algopayoracle-oracle-sdk-2.2.0.tgz
 ```
 
-### Sign & Verify a Receipt Off-Chain (Zero Wallet Needed)
+### Sign & Verify Intermediate Receipts Off-Chain
 
 ```ts
 import {
@@ -141,7 +141,7 @@ const check = verifier.verifyOffchain(receipt as never, {
 ```bash
 npx algopay verify-bundle algopay-evidence-case_01.json
 
-# Also check the optional Algorand anchor on TestNet
+# Also verify the Algorand terminal proof on TestNet
 npx algopay verify-bundle algopay-evidence-case_01.json --on-chain --expected-app-id 782200127
 ```
 
@@ -169,9 +169,9 @@ Payment webhook and verification routes (`/create-order`, `/verify-payment`, `/w
 
 ## Live Deployment
 
-- **Frontend:** https://algopay-oracle.vercel.app *(off-chain by default; anchor toggle starts OFF)*
+- **Frontend:** https://algopay-oracle.vercel.app *(Algorand anchoring ON by default with dev/sandbox skip override)*
 - **Backend API:** https://algopay-oracle.onrender.com
-- **Optional Algorand TestNet Anchor:** [`#782200127`](https://lora.algokit.io/testnet/application/782200127) (`AlgoPayOracleV2`, AVM v12, ARC-56, Falcon-1024)
+- **Algorand TestNet Anchor:** [`#782200127`](https://lora.algokit.io/testnet/application/782200127) (`AlgoPayOracleV2`, AVM v12, ARC-56, Falcon-1024)
 
 ### Algorand Anchoring (`AlgoPayOracleV2`)
 
