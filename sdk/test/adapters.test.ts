@@ -70,6 +70,54 @@ describe("RazorpayAdapter v2", () => {
     expect(bad2).toMatchObject({ ok: false, ignored: false, code: "MISSING_SIGNATURE" });
   });
 
+  it("returns MALFORMED_PAYLOAD for invalid notes.metadata_hash hex", () => {
+    const webhookSecret = "whsec_test_meta";
+    const adapter = new RazorpayAdapter({
+      keySecret: "sec",
+      webhookSecret,
+      orderStore: new InMemoryOrderStore(),
+    });
+    const raw = Buffer.from(
+      JSON.stringify({
+        event: "payment.captured",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_badmeta",
+              amount: 1000,
+              currency: "INR",
+              notes: { action: "unlock", metadata_hash: "not-64-hex" },
+            },
+          },
+        },
+      }),
+    );
+    const sig = hmacHex(webhookSecret, raw);
+    const res = adapter.parseWebhook(raw, { "x-razorpay-signature": sig });
+    expect(res).toMatchObject({ ok: false, ignored: false, code: "MALFORMED_PAYLOAD" });
+  });
+
+  it("pre-validates currency and action in createOrder before calling fetch", async () => {
+    const fakeFetch = vi.fn();
+    const adapter = new RazorpayAdapter({
+      keyId: "rzp_test",
+      keySecret: "rzp_secret",
+      orderStore: new InMemoryOrderStore(),
+      fetchImpl: fakeFetch as typeof fetch,
+    });
+
+    await expect(
+      adapter.createOrder({ amount_minor: 1000, currency: "US", action: "unlock" }),
+    ).rejects.toThrow(/currency/i);
+    await expect(
+      adapter.createOrder({ amount_minor: 1000, currency: "INR", action: "a".repeat(65) }),
+    ).rejects.toThrow(/action/i);
+    await expect(
+      adapter.createOrder({ amount_minor: 1000, currency: "INR", action: "bad\naction" }),
+    ).rejects.toThrow(/control/i);
+    expect(fakeFetch).not.toHaveBeenCalled();
+  });
+
   it("locks action + metadata_hash in orderStore & notes, and enforces hex regex on parseClientPayment", async () => {
     const store = new InMemoryOrderStore();
     let capturedBody: Record<string, unknown> | undefined;
@@ -169,6 +217,28 @@ describe("StripeAdapter v2", () => {
       "stripe-signature": `t=${ts},v1=${"0".repeat(64)}`,
     });
     expect(tampered).toMatchObject({ ok: false, ignored: false, code: "INVALID_SIGNATURE" });
+  });
+
+  it("returns MALFORMED_PAYLOAD for invalid metadata.metadata_hash hex", () => {
+    const whsec = "whsec_stripe_meta";
+    const adapter = new StripeAdapter({ webhookSecret: whsec });
+    const ts = Math.floor(Date.now() / 1000);
+    const raw = Buffer.from(
+      JSON.stringify({
+        type: "payment_intent.succeeded",
+        data: {
+          object: {
+            id: "pi_badmeta",
+            amount: 500,
+            currency: "usd",
+            metadata: { action: "subscribe", metadata_hash: "xyz" },
+          },
+        },
+      }),
+    );
+    const v1 = hmacHex(whsec, `${ts}.${raw.toString("utf8")}`);
+    const res = adapter.parseWebhook(raw, { "stripe-signature": `t=${ts},v1=${v1}` });
+    expect(res).toMatchObject({ ok: false, ignored: false, code: "MALFORMED_PAYLOAD" });
   });
 });
 

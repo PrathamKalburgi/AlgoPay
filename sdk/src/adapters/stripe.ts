@@ -131,10 +131,22 @@ export class StripeAdapter implements PaymentAdapter {
           : this.defaultAction;
       let metadataHash: Uint8Array | undefined;
       if (
-        typeof meta.metadata_hash === "string" &&
-        HEX_RE.test(meta.metadata_hash) &&
-        meta.metadata_hash.length === 64
+        meta.metadata_hash !== undefined &&
+        meta.metadata_hash !== null &&
+        meta.metadata_hash !== ""
       ) {
+        if (
+          typeof meta.metadata_hash !== "string" ||
+          !HEX_RE.test(meta.metadata_hash) ||
+          meta.metadata_hash.length !== 64
+        ) {
+          return {
+            ok: false,
+            ignored: false,
+            code: "MALFORMED_PAYLOAD",
+            reason: "metadata.metadata_hash must be a 64-character hex string",
+          };
+        }
         metadataHash = hexToBytes(meta.metadata_hash);
       }
 

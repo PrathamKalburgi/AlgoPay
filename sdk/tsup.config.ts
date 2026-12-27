@@ -39,6 +39,7 @@ export default defineConfig([
     external: [
       "algosdk",
       "@algorandfoundation/algokit-utils",
+      "@noble/curves",
       "falcon-1024",
       "ioredis",
       "pg",

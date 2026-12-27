@@ -20,7 +20,9 @@ import {
   type APC1Credential,
 } from "./apc1.js";
 import {
+  SCHEME_ID,
   buildApc2Digest,
+  computeKeyId,
   isAPC2Expired,
   validateAPC2Structure,
   type APC2Credential,
@@ -86,6 +88,8 @@ export interface VerifyOnChainOptions {
   expectedAction?: string;
   expectedCurrency?: string;
   minAmountMinor?: number | bigint;
+  /** Fail closed when indexer omits `roundTime` (default `true`). */
+  requireRoundTime?: boolean;
 }
 
 export interface VerifyOnChainResult {
@@ -205,16 +209,32 @@ export class ProofVerifier {
       };
     }
 
-    const genesisHash = base64ToBytes(c.genesis_hash);
+    let genesisHash: Uint8Array;
+    let keyId: Uint8Array;
+    let metadataHash: Uint8Array;
+    let signature: Uint8Array;
+    try {
+      genesisHash = base64ToBytes(c.genesis_hash);
+      keyId = base64ToBytes(c.oracle_key_id);
+      metadataHash = base64ToBytes(c.metadata_hash);
+      signature = base64ToBytes(c.signature);
+    } catch {
+      return { valid: false, reason: "invalid base64 encoding in APC-2 credential" };
+    }
+
     if (opts.expectedGenesisHash && !bytesEqual(genesisHash, opts.expectedGenesisHash)) {
       return { valid: false, reason: "genesis_hash mismatch" };
     }
 
-    const keyId = base64ToBytes(c.oracle_key_id);
-    if (opts.expectedKeyId && !bytesEqual(keyId, opts.expectedKeyId)) {
+    const expectedKeyId =
+      opts.expectedKeyId ??
+      (opts.expectedOraclePublicKey && c.scheme_id !== SCHEME_ID.BLS_QUORUM
+        ? computeKeyId(c.scheme_id, opts.expectedOraclePublicKey)
+        : undefined);
+    if (expectedKeyId && !bytesEqual(keyId, expectedKeyId)) {
       return {
         valid: false,
-        reason: `oracle_key_id mismatch: expected ${bytesToHex(opts.expectedKeyId)}`,
+        reason: `oracle_key_id mismatch: expected ${bytesToHex(expectedKeyId)}`,
       };
     }
 
@@ -230,15 +250,6 @@ export class ProofVerifier {
         valid: false,
         reason: "expectedOraclePublicKey is required to verify APC-2 signature off-chain",
       };
-    }
-
-    let metadataHash: Uint8Array;
-    let signature: Uint8Array;
-    try {
-      metadataHash = base64ToBytes(c.metadata_hash);
-      signature = base64ToBytes(c.signature);
-    } catch {
-      return { valid: false, reason: "invalid base64 encoding in APC-2 credential" };
     }
 
     const digest = buildApc2Digest({
@@ -421,10 +432,19 @@ export class ProofVerifier {
       return { valid: false, txId, reason: "PaymentVerifiedV2 ARC-28 event not found in txn.logs" };
     }
 
-    // 6. Verify block `roundTime <= event.expires_at`.
+    // 6. Verify block `roundTime <= event.expires_at` (fail closed when omitted unless disabled).
     const rawRoundTime = txn.roundTime ?? txn["round-time"];
-    const roundTime = rawRoundTime !== undefined ? Number(rawRoundTime) : undefined;
-    if (roundTime !== undefined && BigInt(roundTime) > event.expires_at) {
+    const roundTime =
+      rawRoundTime !== undefined && rawRoundTime !== null ? Number(rawRoundTime) : undefined;
+    if (roundTime === undefined || !Number.isFinite(roundTime)) {
+      if (opts.requireRoundTime !== false) {
+        return {
+          valid: false,
+          txId,
+          reason: "transaction missing roundTime required to verify expiry",
+        };
+      }
+    } else if (BigInt(roundTime) > event.expires_at) {
       return {
         valid: false,
         txId,

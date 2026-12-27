@@ -35,13 +35,21 @@ export {
 
 // Signers
 export {
+  BLS_SIG_DST,
+  BlsQuorumSigner,
   FalconOracleSigner,
   HybridOracleSigner,
   KmsEd25519Signer,
   LocalMnemonicSigner,
   defaultFalconBackend,
   signPaymentCredential,
+  verifyBlsQuorumSignature,
   verifySignatureForScheme,
+  type BlsEndpointInput,
+  type BlsPubkeyMapInput,
+  type BlsQuorumEndpoint,
+  type BlsQuorumSignResult,
+  type BlsQuorumSignerConfig,
   type FalconBackend,
   type FalconKeyPair,
   type KmsSignCallback,

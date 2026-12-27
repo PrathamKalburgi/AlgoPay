@@ -48,17 +48,18 @@
   "homepage": "https://github.com/PrathamKalburgi/AlgoPay-Oracle#readme",
   "dependencies": {
     "@algorandfoundation/algokit-utils": "^9.2.3",
+    "@noble/curves": "^2.5.2",
     "@noble/ed25519": "^3.3.0",
     "@noble/hashes": "^2.5.1",
     "falcon-1024": "0.2.0"
   },
   "peerDependencies": {
+    "@x402/avm": ">=2.20.0",
+    "@x402/core": ">=2.0.0",
     "algosdk": "^3.9.0",
     "ioredis": ">=5.0.0",
     "pg": ">=8.0.0",
-    "stripe": ">=14.0.0",
-    "@x402/core": ">=2.0.0",
-    "@x402/avm": ">=2.20.0"
+    "stripe": ">=14.0.0"
   },
   "peerDependenciesMeta": {
     "ioredis": {

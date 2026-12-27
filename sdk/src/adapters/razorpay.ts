@@ -3,10 +3,16 @@
  */
 
 import crypto from "node:crypto";
-import { bytesToHex, hexToBytes } from "../bytes.js";
+import { bytesToHex, hexToBytes, utf8ByteLength } from "../bytes.js";
 import { ConfigError, ProviderAuthError } from "../errors.js";
 import type { OrderStore } from "../stores/types.js";
-import { validatePaymentEvent, type PaymentEventV2 } from "../validate.js";
+import {
+  CONTROL_CHAR_RE,
+  CURRENCY_RE,
+  MAX_ACTION_BYTES,
+  validatePaymentEvent,
+  type PaymentEventV2,
+} from "../validate.js";
 import { getHeader, type HeaderMap, type ParseWebhookResult, type PaymentAdapter } from "./types.js";
 
 const HEX_RE = /^[0-9a-f]+$/i;
@@ -134,7 +140,23 @@ export class RazorpayAdapter implements PaymentAdapter {
           : this.defaultAction;
 
       let metadataHash: Uint8Array | undefined;
-      if (typeof notes.metadata_hash === "string" && HEX_RE.test(notes.metadata_hash) && notes.metadata_hash.length === 64) {
+      if (
+        notes.metadata_hash !== undefined &&
+        notes.metadata_hash !== null &&
+        notes.metadata_hash !== ""
+      ) {
+        if (
+          typeof notes.metadata_hash !== "string" ||
+          !HEX_RE.test(notes.metadata_hash) ||
+          notes.metadata_hash.length !== 64
+        ) {
+          return {
+            ok: false,
+            ignored: false,
+            code: "MALFORMED_PAYLOAD",
+            reason: "notes.metadata_hash must be a 64-character hex string",
+          };
+        }
         metadataHash = hexToBytes(notes.metadata_hash);
       }
 
@@ -229,9 +251,23 @@ export class RazorpayAdapter implements PaymentAdapter {
     }
 
     const currency = (input.currency ?? "INR").toUpperCase();
+    if (!CURRENCY_RE.test(currency)) {
+      throw new ConfigError(
+        `RazorpayAdapter: currency must be a 3-letter ISO-4217 code (got "${currency}")`,
+      );
+    }
     const action = input.action ?? this.defaultAction;
+    if (typeof action !== "string" || action.length === 0) {
+      throw new ConfigError("RazorpayAdapter: action must be a non-empty string");
+    }
     if (action === "*") {
       throw new ConfigError('RazorpayAdapter: action "*" is reserved');
+    }
+    if (CONTROL_CHAR_RE.test(action)) {
+      throw new ConfigError("RazorpayAdapter: action must not contain control characters");
+    }
+    if (utf8ByteLength(action) > MAX_ACTION_BYTES) {
+      throw new ConfigError(`RazorpayAdapter: action must be <= ${MAX_ACTION_BYTES} UTF-8 bytes`);
     }
 
     const metadataHash = input.metadata_hash ?? new Uint8Array(32);
