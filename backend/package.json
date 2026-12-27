@@ -5,7 +5,7 @@
   "description": "AlgoPay Oracle v2 modular backend server and settlement worker",
   "main": "./dist/server.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node -e \"const fs=require('node:fs');fs.mkdirSync('dist/db/migrations',{recursive:true});fs.copyFileSync('src/db/migrations/001_init.sql','dist/db/migrations/001_init.sql');\"",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "node dist/server.js",
     "start:worker": "node dist/worker.js",
