@@ -15,6 +15,7 @@ export interface AppEnv {
   PORT: number;
   ADMIN_PORT: number;
   ADMIN_BIND_HOST: string;
+  ALGOPAY_ANCHOR_ENABLED: boolean;
   ALGO_NETWORK: NetworkKind;
   ALGO_APP_ID: number | null;
   FEE_PAYER_MNEMONIC: string | null;
@@ -89,6 +90,7 @@ const RawEnvSchema = z.object({
   PORT: intFromStr(5000, 1),
   ADMIN_PORT: intFromStr(5001, 1),
   ADMIN_BIND_HOST: z.string().optional().transform((v) => v?.trim() || "127.0.0.1"),
+  ALGOPAY_ANCHOR_ENABLED: boolFromStr(false),
   ALGO_NETWORK: z.enum(["localnet", "testnet", "mainnet"]).optional().default("testnet"),
   ALGO_APP_ID: z
     .string()
@@ -153,8 +155,16 @@ export function loadEnv(raw: NodeJS.ProcessEnv = process.env): AppEnv {
   if (isProd) {
     if (!d.REDIS_URL) errors.push("REDIS_URL is required in production");
     if (!d.DATABASE_URL) errors.push("DATABASE_URL is required in production");
-    if (!d.ALGO_APP_ID) errors.push("ALGO_APP_ID is required in production");
-    if (!d.FEE_PAYER_MNEMONIC) errors.push("FEE_PAYER_MNEMONIC is required in production");
+    if (d.ALGOPAY_ANCHOR_ENABLED) {
+      if (!d.ALGO_APP_ID) {
+        errors.push("ALGO_APP_ID is required in production when ALGOPAY_ANCHOR_ENABLED=true");
+      }
+      if (!d.FEE_PAYER_MNEMONIC) {
+        errors.push(
+          "FEE_PAYER_MNEMONIC is required in production when ALGOPAY_ANCHOR_ENABLED=true",
+        );
+      }
+    }
     if (!d.SSE_TOKEN_SECRET) errors.push("SSE_TOKEN_SECRET is required in production");
     if (!d.ALLOWED_ORIGINS) errors.push("ALLOWED_ORIGINS is required in production");
     if (d.DEMO_MODE) errors.push("DEMO_MODE=true is forbidden in production");
@@ -194,6 +204,7 @@ export function loadEnv(raw: NodeJS.ProcessEnv = process.env): AppEnv {
     PORT: d.PORT,
     ADMIN_PORT: d.ADMIN_PORT,
     ADMIN_BIND_HOST: d.ADMIN_BIND_HOST,
+    ALGOPAY_ANCHOR_ENABLED: d.ALGOPAY_ANCHOR_ENABLED,
     ALGO_NETWORK: d.ALGO_NETWORK,
     ALGO_APP_ID: d.ALGO_APP_ID,
     FEE_PAYER_MNEMONIC: d.FEE_PAYER_MNEMONIC,
