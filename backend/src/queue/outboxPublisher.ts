@@ -136,6 +136,7 @@ export class PostgresOutboxStore implements OutboxStore {
       maxAttempts?: number;
       baseBackoffMs?: number;
       maxBackoffMs?: number;
+      leaseMs?: number;
       now?: Date;
     } = {},
   ): Promise<OutboxPublishSummary> {
@@ -143,7 +144,9 @@ export class PostgresOutboxStore implements OutboxStore {
     const maxAttempts = opts.maxAttempts ?? 10;
     const baseBackoffMs = opts.baseBackoffMs ?? 1_000;
     const maxBackoffMs = opts.maxBackoffMs ?? 60_000;
+    const leaseMs = opts.leaseMs ?? 30_000;
     const now = opts.now ?? new Date();
+    const leaseUntil = new Date(now.getTime() + leaseMs);
 
     const summary: OutboxPublishSummary = {
       claimed: 0,
@@ -152,6 +155,9 @@ export class PostgresOutboxStore implements OutboxStore {
       failed: 0,
     };
 
+    // Phase 1: Claim due rows in a short DB tx by leasing `next_attempt_at`,
+    // then COMMIT and release the connection BEFORE any Redis/BullMQ network I/O.
+    let claimedRows: OutboxJobRow[] = [];
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
@@ -163,64 +169,74 @@ export class PostgresOutboxStore implements OutboxStore {
          FOR UPDATE SKIP LOCKED`,
         [now, batchSize],
       );
-
-      const rows = res.rows.map(mapOutboxRow);
-      summary.claimed = rows.length;
-
-      for (const job of rows) {
-        const sanitizedId = sanitizeOutboxJobId(job.job_key);
-        try {
-          await dispatcher.publish(job.topic, sanitizedId, job.payload);
-          await client.query(
-            `UPDATE outbox_jobs
-             SET status = 'DISPATCHED',
-                 dispatched_at = $2,
-                 last_error = NULL,
-                 updated_at = $2
-             WHERE id = $1`,
-            [job.id, now],
-          );
-          summary.dispatched += 1;
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          const nextAttempts = job.attempts + 1;
-          if (nextAttempts >= maxAttempts) {
-            await client.query(
-              `UPDATE outbox_jobs
-               SET status = 'FAILED',
-                   attempts = $2,
-                   last_error = $3,
-                   updated_at = $4
-               WHERE id = $1`,
-              [job.id, nextAttempts, message, now],
-            );
-            summary.failed += 1;
-          } else {
-            const delayMs = computeBackoffMs(nextAttempts, baseBackoffMs, maxBackoffMs);
-            const nextAttemptAt = new Date(now.getTime() + delayMs);
-            await client.query(
-              `UPDATE outbox_jobs
-               SET status = 'PENDING',
-                   attempts = $2,
-                   last_error = $3,
-                   next_attempt_at = $4,
-                   updated_at = $5
-               WHERE id = $1`,
-              [job.id, nextAttempts, message, nextAttemptAt, now],
-            );
-            summary.retried += 1;
-          }
-        }
+      claimedRows = res.rows.map(mapOutboxRow);
+      if (claimedRows.length > 0) {
+        await client.query(
+          `UPDATE outbox_jobs
+           SET next_attempt_at = $2,
+               updated_at = $3
+           WHERE id = ANY($1::bigint[])`,
+          [claimedRows.map((r) => r.id), leaseUntil, now],
+        );
       }
-
       await client.query("COMMIT");
-      return summary;
     } catch (err) {
       await client.query("ROLLBACK").catch(() => undefined);
       throw err;
     } finally {
       client.release();
     }
+
+    summary.claimed = claimedRows.length;
+
+    // Phase 2: Publish outside any DB transaction, then finalize each row with a short query.
+    for (const job of claimedRows) {
+      const sanitizedId = sanitizeOutboxJobId(job.job_key);
+      try {
+        await dispatcher.publish(job.topic, sanitizedId, job.payload);
+        await this.pool.query(
+          `UPDATE outbox_jobs
+           SET status = 'DISPATCHED',
+               dispatched_at = $2,
+               last_error = NULL,
+               updated_at = $2
+           WHERE id = $1`,
+          [job.id, now],
+        );
+        summary.dispatched += 1;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        const nextAttempts = job.attempts + 1;
+        if (nextAttempts >= maxAttempts) {
+          await this.pool.query(
+            `UPDATE outbox_jobs
+             SET status = 'FAILED',
+                 attempts = $2,
+                 last_error = $3,
+                 updated_at = $4
+             WHERE id = $1`,
+            [job.id, nextAttempts, message, now],
+          );
+          summary.failed += 1;
+        } else {
+          const delayMs = computeBackoffMs(nextAttempts, baseBackoffMs, maxBackoffMs);
+          const nextAttemptAt = new Date(now.getTime() + delayMs);
+          await this.pool.query(
+            `UPDATE outbox_jobs
+             SET status = 'PENDING',
+                 attempts = $2,
+                 last_error = $3,
+                 next_attempt_at = $4,
+                 updated_at = $5
+             WHERE id = $1`,
+            [job.id, nextAttempts, message, nextAttemptAt, now],
+          );
+          summary.retried += 1;
+        }
+      }
+    }
+
+    return summary;
   }
 }
 

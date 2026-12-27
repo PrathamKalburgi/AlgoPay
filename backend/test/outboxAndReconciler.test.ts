@@ -145,28 +145,63 @@ describe("outboxPublisher", () => {
     expect((await store.listAll())[0].status).toBe("DISPATCHED");
   });
 
-  it("PostgresOutboxStore queries PENDING jobs using FOR UPDATE SKIP LOCKED", async () => {
-    const seenSql: string[] = [];
+  it("PostgresOutboxStore claims PENDING jobs via FOR UPDATE SKIP LOCKED lease and publishes outside DB tx", async () => {
+    const events: string[] = [];
     const pool: PgPoolLike = {
       async query(sql) {
-        seenSql.push(sql);
+        events.push(`pool:${sql.trim().split(/\s+/)[0]}`);
         return { rows: [] };
       },
       async connect() {
         return {
           async query(sql) {
-            seenSql.push(sql);
+            if (sql.includes("FOR UPDATE SKIP LOCKED")) events.push("tx:SELECT_SKIP_LOCKED");
+            else if (sql.trim() === "BEGIN") events.push("tx:BEGIN");
+            else if (sql.trim() === "COMMIT") events.push("tx:COMMIT");
+            else events.push("tx:UPDATE_LEASE");
+            if (sql.includes("FOR UPDATE SKIP LOCKED")) {
+              return {
+                rows: [
+                  {
+                    id: "1",
+                    topic: "reconcile-payment",
+                    job_key: "reconcile-payment:case99:0",
+                    payload: { case_id: "case99" },
+                    status: "PENDING",
+                    attempts: 0,
+                    last_error: null,
+                    next_attempt_at: new Date("2026-12-27T12:00:00Z"),
+                    dispatched_at: null,
+                    created_at: new Date("2026-12-27T12:00:00Z"),
+                    updated_at: new Date("2026-12-27T12:00:00Z"),
+                  },
+                ],
+              };
+            }
             return { rows: [] };
           },
-          release() {},
+          release() {
+            events.push("tx:RELEASE");
+          },
         };
       },
     };
     const store = new PostgresOutboxStore(pool);
-    await store.pollAndDispatch({ async publish() {} });
-    expect(seenSql.some((s) => s.includes("FOR UPDATE SKIP LOCKED"))).toBe(true);
-    expect(seenSql.some((s) => s === "BEGIN")).toBe(true);
-    expect(seenSql.some((s) => s === "COMMIT")).toBe(true);
+    const summary = await store.pollAndDispatch({
+      async publish() {
+        events.push("redis:PUBLISH");
+      },
+    });
+    expect(summary).toEqual({ claimed: 1, dispatched: 1, retried: 0, failed: 0 });
+    expect(events).toEqual([
+      "tx:BEGIN",
+      "tx:SELECT_SKIP_LOCKED",
+      "tx:UPDATE_LEASE",
+      "tx:COMMIT",
+      "tx:RELEASE",
+      "redis:PUBLISH",
+      "pool:UPDATE",
+    ]);
   });
 });
 
@@ -479,5 +514,46 @@ describe("reconciliationWorker & settlementWorker isolation", () => {
     expect(updatedCase?.fulfillment_state).toBe("DELIVERED");
     expect(updatedCase?.attestation_state).toBe("CONFIRMED");
     expect(updatedCase?.tx_id).toBe("TX_ANCHOR_OK");
+
+    // Also verifies caseRecord-only attest-settlement materializes missing settlements row
+    const repo2 = new InMemorySettlementRepo();
+    await caseRepo.createCaseWithReceipt(
+      {
+        case_id: "case_att_only",
+        idempotency_key: "idem_att_only",
+        canonical_id: "demo:pay_att_only",
+        provider: "demo",
+        payment_id: "pay_att_only",
+        payment_terms_fingerprint: sampleTermsFp,
+        amount_minor: 5000,
+        currency: "INR",
+        action: "unlock",
+        payment_state: "SETTLED",
+        fulfillment_state: "DELIVERED",
+        attestation_state: "QUEUED",
+        anchoring_enabled: true,
+        event_type: "RESOURCE_DELIVERED",
+        source: "demo",
+        source_event_id: "del_2",
+      },
+      signer,
+    );
+    const matRes = await processSettlementJob(
+      { canonical_id: "demo:pay_att_only", case_id: "case_att_only" },
+      {
+        repo: repo2,
+        caseRepo,
+        receiptSigner: signer,
+        anchoringEnabled: true,
+        eventBus,
+        signers: { primary: signer },
+        getPolicy: async () => makePolicy(),
+        commitWithSigner: commitSpy,
+        reconcileExistingOnChain: async () => null,
+      },
+    );
+    expect(matRes.status).toBe("confirmed");
+    expect(await repo2.findByCanonicalId("demo:pay_att_only")).not.toBeNull();
+    expect((await caseRepo.getCaseById("case_att_only"))?.attestation_state).toBe("CONFIRMED");
   });
 });

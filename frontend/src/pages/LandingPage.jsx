@@ -10,133 +10,136 @@ const INSTALL_CMD = "npm i @algopayoracle/oracle-sdk";
 const DIY_WEEKS = [
   {
     week: "Week 01",
-    title: "Ingestion & Ledger",
+    title: "3-Axis State & Idempotency",
     items: [
-      "Verify raw-body gateway HMAC signatures",
-      "Model Postgres idempotency settlements table",
-      "Add BullMQ retries & crash recovery workers",
+      "Separate PaymentState, FulfillmentState & AttestationState",
+      "Bind Idempotency-Key + payment_terms_fingerprint",
+      "Persist raw-body gateway HMAC & x402 evidence",
     ],
   },
   {
     week: "Week 02",
-    title: "PQ Cryptography",
+    title: "Hash-Chained Receipts",
     items: [
-      "Build length-prefixed APC-2 digest framing",
-      "Manage Falcon-1024 & Hybrid signer keys",
-      "Enforce policy-based replay lock retention",
+      "Build AlgoPay:StatusReceipt:v1: domain framing",
+      "Chain previous_receipt_hash monotonically per case",
+      "Block intermediate & remedy states from APC-2 checks",
     ],
   },
   {
     week: "Week 03",
-    title: "AVM Contract",
+    title: "Outbox & Safe Recovery",
     items: [
-      "Author AVM v12 contract & ARC-28 logs",
-      "Calibrate OpUp opcode budgets & box MBR",
-      "Wire decoupled hot fee-payer wallet",
+      "Add transactional outbox with SKIP LOCKED polling",
+      "Isolate reconciliationWorker from settlementWorker",
+      "Handle dropped HTTP responses with zero 2nd charge",
     ],
   },
   {
     week: "Week 04",
-    title: "Governance & UI",
+    title: "Optional PQ Anchoring",
     items: [
-      "Build wallet-signed governance controls",
-      "Isolate capability SSE & admin log streams",
-      "Package SDK, tests & verification docs",
+      "Opt-in AlgoPayOracleV2 #782200127 terminal proofs",
+      "Wire Falcon-1024 & Hybrid policy masks (no BLS)",
+      "Add cursor-based SSE replay & bundle verifier UI",
     ],
   },
 ];
 
-const SDK_SNIPPET = `import { AlgoPayClient, FalconOracleSigner } from "@algopayoracle/oracle-sdk";
+const SDK_SNIPPET = `import {
+  AlgoPayClient,
+  computePaymentTermsFingerprint,
+  verifyEvidenceBundle,
+  ProofVerifier,
+} from "@algopayoracle/oracle-sdk";
 
-const signer = FalconOracleSigner.fromSecretKey(secretKeyBytes);
-const client = new AlgoPayClient({
-  signer,
-  feePayer: { addr: feePayerAddr, transactionSigner: feePayerSigner },
-  network: "testnet",
-  appId: Number(process.env.ALGO_APP_ID),
+// Off-chain-first: zero wallet, ALGO, or RPC required by default
+const client = new AlgoPayClient({ signer, anchoringEnabled: false });
+const termsFp = computePaymentTermsFingerprint({
+  method: "POST", path: "/x402/report", amount_minor: 10050, currency: "INR",
 });
 
-const result = await client.verifyAndCommit({
-  payment_id: "pay_XXXXXXX", amount_minor: 10050, currency: "INR", action: "unlock",
-});`;
+// Verify hash-chained receipts & enforce compensating-action guard
+const check = verifyEvidenceBundle(bundle, { expectedOraclePublicKey });
+const offchain = ProofVerifier.verifyOffchain(remedyReceipt); // -> REJECTED (not APC-2)`;
 
 const PIPELINE_STEPS = [
-  { step: "01", title: "User Payment", sub: "UPI · Razorpay · Stripe · x402" },
-  { step: "02", title: "Queue & Ledger", sub: "Postgres canonical_id + BullMQ" },
-  { step: "03", title: "OracleSigner", sub: "Falcon-1024 signs APC-2 digest" },
-  { step: "04", title: "AlgoPayOracleV2", sub: "On-chain AVM v12 verification" },
-  { step: "05", title: "ARC-28 Confirmed", sub: "PaymentVerifiedV2 event emitted" },
+  { step: "01", title: "Intent & Terms", sub: "Idempotency key + fingerprint" },
+  { step: "02", title: "3-Axis Ledger", sub: "Payment · Fulfillment · Anchor" },
+  { step: "03", title: "StatusReceipt v1", sub: "AlgoPay:StatusReceipt:v1: chain" },
+  { step: "04", title: "Safe Recovery", sub: "Reconcile · zero 2nd charge" },
+  { step: "05", title: "Optional Anchor", sub: "#782200127 · Falcon-1024 PQ" },
 ];
 
 const USE_CASES = [
   {
-    id: "unlock",
-    meta: "INR MINOR UNITS · ACTION: UNLOCK",
-    title: "UPI Research Unlock",
-    body: "Gate reports, software downloads, or memberships behind a single fiat payment verified on Algorand.",
+    id: "flow-a",
+    meta: "FLOW A · DROPPED RESPONSE · ZERO 2ND CHARGE",
+    title: "Dropped-Response Recovery",
+    body: "Simulate an HTTP drop after charge acceptance, retry with the same idempotency key, reconcile SETTLED, and deliver safely without double-charging.",
     href: "#/demo",
-    demoAction: "unlock",
+    demoScenario: "flow-a",
     art: "unlock",
   },
   {
-    id: "mint",
-    meta: "ARC-69 ATTESTATION · ACTION: MINT",
-    title: "ARC-69 NFT Receipt",
-    body: "Issue permanent cryptographic payment receipts tied to the exact settlement digest with zero wallet prompts.",
+    id: "flow-b",
+    meta: "FLOW B · MANUAL_REVIEW · COMPENSATING GUARD",
+    title: "Remedy & Cross-Context Guard",
+    body: "Exhaust backoff into MANUAL_REVIEW, append a signed off-chain REFUND_CONFIRMED receipt, and confirm ProofVerifier rejects it as an APC-2 credential.",
     href: "#/demo",
-    demoAction: "mint",
+    demoScenario: "flow-b",
     art: "mint",
   },
   {
-    id: "vote",
-    meta: "ZERO-WALLET GOVERNANCE · ACTION: VOTE",
-    title: "Fiat-Backed DAO Vote",
-    body: "Prove stake and record proposal votes on-chain immediately after standard fiat checkout completes.",
+    id: "x402",
+    meta: "HTTP 402 · SETTLEMENT_PENDING RECOVERY",
+    title: "x402 Agentic API Paywall",
+    body: "Handle settlement_pending responses and payment_terms_fingerprint binding cleanly so agents never trigger duplicate HTTP 402 charges.",
     href: "#/demo",
-    demoAction: "vote",
-    art: "vote",
+    demoScenario: "happy-path",
+    art: "x402",
   },
   {
-    id: "x402",
-    meta: "METERED APIS · HTTP 402 SETTLEMENT",
-    title: "HTTP 402 / x402 API Paywall",
-    body: "Verify per-request fiat or stable-value receipts off-chain via /verify or settle directly on AlgoPayOracleV2.",
+    id: "anchor",
+    meta: "OPTIONAL · TESTNET APP #782200127",
+    title: "Algorand PQ Anchoring",
+    body: "Opt in to terminal Falcon-1024 anchoring via AlgoPayOracleV2 and ARC-28 PaymentVerifiedV2 events whenever public on-chain finality is needed.",
     href: "#/dashboard",
-    art: "x402",
+    art: "vote",
   },
 ];
 
 const PQ_METRICS = [
   {
-    tag: "DEFAULT · SCHEME 2",
-    title: "Falcon-1024",
+    tag: "DEFAULT · OFF-CHAIN FIRST",
+    title: "StatusReceipt v1",
+    metric: "0 ALGO",
+    unit: "required by default",
+    detail: "Domain-separated AlgoPay:StatusReceipt:v1: SHA-256 hash chains link payment to fulfillment with zero wallet setup.",
+    highlight: true,
+  },
+  {
+    tag: "OPT-IN ANCHOR · SCHEME 2",
+    title: "Falcon-1024 PQ",
     metric: "1,700",
     unit: "AVM opcode cost",
-    detail: "Lattice-based post-quantum signatures verified natively on Algorand with 1,793-byte keys.",
-    highlight: true,
+    detail: "Optional Algorand terminal anchoring on AlgoPayOracleV2 #782200127 emitting ARC-28 PaymentVerifiedV2 logs.",
+    highlight: false,
   },
   {
     tag: "HIGH-VALUE · SCHEME 4",
     title: "Hybrid Ed25519+Falcon",
     metric: "2-sig",
     unit: "dual verification",
-    detail: "Policy threshold triggers simultaneous classical and post-quantum checks inside a single contract call.",
+    detail: "Policy threshold triggers simultaneous classical and post-quantum verification inside an opted-in anchor call.",
     highlight: false,
   },
   {
-    tag: "QUORUM · SCHEME 3",
-    title: "BLS12-381 t-of-n",
-    metric: "96 B",
-    unit: "G2 aggregate key",
-    detail: "Multi-oracle threshold attestation with compact aggregate signatures and signer bitmask audit logs.",
-    highlight: false,
-  },
-  {
-    tag: "2027 ROADMAP · SCHEMES 5 & 6",
-    title: "ML-DSA-65 / Falcon-512",
-    metric: "Ready",
-    unit: "reserved slots",
-    detail: "Algorithm-agile APC-2 registry reserves scheme IDs so contracts evolve without breaking existing proofs.",
+    tag: "DEFERRED · EXCLUDED FROM MASKS",
+    title: "BLS12-381 Quorum",
+    metric: "Deferred",
+    unit: "bit 0x04 excluded",
+    detail: "Kept in codebase/tests only — explicitly excluded from active policy masks (default mask 10 = Falcon + Hybrid).",
     highlight: false,
   },
 ];
@@ -291,10 +294,10 @@ function BuildToggle() {
           gap: 4,
         }}
       >
-        {[
-          ["sdk", "AlgoPay Oracle (5 min)"],
-          ["diy", "Build yourself (~4 weeks)"],
-        ].map(([id, label]) => {
+          {[
+            ["sdk", "AlgoPay v2.0 (Off-chain first)"],
+            ["diy", "Build yourself (~4 weeks)"],
+          ].map(([id, label]) => {
           const active = mode === id;
           return (
             <button
@@ -423,8 +426,8 @@ function BuildToggle() {
               color: "var(--ink-muted-dark)",
             }}
           >
-            <span>APC-2 signed · AVM simulated · ARC-28 emitted</span>
-            <span style={{ color: "var(--lime)" }}>11 lines · ~5 min setup</span>
+            <span>Domain-separated · Zero wallet default · Optional #782200127</span>
+            <span style={{ color: "var(--lime)" }}>Off-chain first · 3 axes</span>
           </div>
         </div>
       )}
@@ -479,10 +482,10 @@ export default function LandingPage({ onHeaderThemeChange }) {
 
   const networkLabel = stats?.network ? formatNetworkLabel(stats.network) : "TestNet";
 
-  const handleUseCaseClick = (demoAction) => {
-    if (!demoAction) return;
+  const handleUseCaseClick = (demoScenario) => {
+    if (!demoScenario) return;
     try {
-      localStorage.setItem("demo_action", JSON.stringify(demoAction));
+      localStorage.setItem("demo_scenario", JSON.stringify(demoScenario));
     } catch {
       /* ignore storage errors */
     }
@@ -516,17 +519,18 @@ export default function LandingPage({ onHeaderThemeChange }) {
         <div className="studio-container">
           <div className="studio-grid" style={{ alignItems: "end" }}>
             <div className="col-span-5" style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-              <div className="eyebrow">AlgoPay Oracle v2.0 · APC-2</div>
+              <div className="eyebrow">AlgoPay v2.0 · Evidence &amp; Safe Recovery</div>
               <h1 className="display-hero">
-                We turn fiat payments into post-quantum on-chain proofs.
+                Tamper-evident payment evidence and safe recovery for agentic commerce.
               </h1>
               <p className="body-lead" style={{ maxWidth: 480 }}>
-                Users pay with UPI, Razorpay, Stripe, PayU, PhonePe, or x402. Smart contracts on
-                Algorand verify Falcon-1024 credentials directly — zero wallets or gas prompts.
+                Off-chain-first hash-chained receipts link payment to fulfillment with zero wallet
+                or ALGO needed by default. Optional Algorand anchoring via AlgoPayOracleV2{" "}
+                <code>#782200127</code> adds Falcon-1024 finality when you opt in.
               </p>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", paddingTop: 4 }}>
                 <a href="#/demo" className="studio-pill studio-pill--black">
-                  <span>Open Live Demo</span>
+                  <span>Run Simulated Demo</span>
                   <span className="pill-dot pill-dot--live" aria-hidden="true" />
                 </a>
                 <a href="#/dashboard" className="studio-pill studio-pill--ghost-light">
@@ -569,10 +573,10 @@ export default function LandingPage({ onHeaderThemeChange }) {
                         marginBottom: 4,
                       }}
                     >
-                      Live Settlement Stage
+                      Off-Chain-First · Optional Anchor
                     </div>
                     <div style={{ fontSize: "clamp(1rem, 1.4vw, 1.25rem)", fontWeight: 500 }}>
-                      Algorand {networkLabel} · Falcon-1024 Default
+                      3-Axis Evidence · Algorand {networkLabel} Optional
                     </div>
                   </div>
 
@@ -601,9 +605,9 @@ export default function LandingPage({ onHeaderThemeChange }) {
                       </div>
                     </div>
                     <div>
-                      <div style={{ color: "var(--ink-muted-dark)", fontSize: "0.65rem" }}>APP ID</div>
+                      <div style={{ color: "var(--ink-muted-dark)", fontSize: "0.65rem" }}>ANCHOR APP</div>
                       <div style={{ color: "var(--cyan-ribbon)", fontWeight: 500 }}>
-                        {stats?.app_id ? `#${stats.app_id}` : "—"}
+                        {stats?.app_id ? `#${stats.app_id}` : "#782200127"}
                       </div>
                     </div>
                   </div>
@@ -644,7 +648,7 @@ export default function LandingPage({ onHeaderThemeChange }) {
 
         <div className="studio-container" style={{ position: "relative", zIndex: 1 }}>
           <h2 className="display-section" style={{ maxWidth: "16ch", marginBottom: "clamp(36px, 6vw, 72px)" }}>
-            Fiat verified on-chain. Crypto invisible to users.
+            Never double-charge a dropped response.
           </h2>
 
           <div className="studio-grid" style={{ alignItems: "center" }}>
@@ -660,14 +664,14 @@ export default function LandingPage({ onHeaderThemeChange }) {
                     marginBottom: 16,
                   }}
                 >
-                  APC-2 Canonical Framing
+                  StatusReceipt v1 Canonical Framing
                 </div>
                 {[
-                  ["domain", "algopay:apc2:v2"],
-                  ["genesis_hash", "SGO1GKSzyE7IEPItTxCByw9x8Fmn…"],
-                  ["app_id", stats?.app_id ? `#${stats.app_id}` : "uint64"],
-                  ["amount_minor", "10050 (₹100.50 INR)"],
-                  ["scheme_id", "2 · Falcon-1024 PQ"],
+                  ["domain", "AlgoPay:StatusReceipt:v1:"],
+                  ["axes", "payment · fulfillment · anchor"],
+                  ["idempotency", "key + payment_terms_fp"],
+                  ["linkage", "previous_receipt_hash (SHA-256)"],
+                  ["default_anchor", "SKIPPED_OFFCHAIN_ONLY"],
                 ].map(([k, v], i, arr) => (
                   <div
                     key={k}
@@ -682,7 +686,7 @@ export default function LandingPage({ onHeaderThemeChange }) {
                     }}
                   >
                     <span style={{ color: "var(--ink-muted-dark)" }}>{k}</span>
-                    <span style={{ color: k === "scheme_id" ? "var(--lime)" : "#ffffff", textAlign: "right" }}>
+                    <span style={{ color: k === "default_anchor" ? "var(--lime)" : "#ffffff", textAlign: "right" }}>
                       {v}
                     </span>
                   </div>
@@ -692,14 +696,18 @@ export default function LandingPage({ onHeaderThemeChange }) {
 
             <div className="col-span-7" style={{ display: "flex", flexDirection: "column", gap: 22 }}>
               <p style={{ fontSize: "clamp(1.125rem, 1.8vw, 1.5rem)", lineHeight: 1.48, maxWidth: "46ch" }}>
-                Every settled payment is length-prefixed, hashed with SHA-256, and signed by a
-                registered oracle key. Your smart contract verifies the signature and emits an ARC-28
-                event — no trusted database flag required.
+                Every lifecycle step is hash-chained under{" "}
+                <code>AlgoPay:StatusReceipt:v1:</code> with an idempotency key and{" "}
+                <code>payment_terms_fingerprint</code>. Intermediate states like{" "}
+                <code>UNKNOWN</code>, <code>SETTLEMENT_PENDING</code>,{" "}
+                <code>DELIVERY_UNCONFIRMED</code>, <code>MANUAL_REVIEW</code>, and{" "}
+                <code>REFUND_CONFIRMED</code> can never verify as terminal <code>APC-2</code>{" "}
+                payment credentials.
               </p>
               <div>
                 <a href="#/demo" className="studio-pill studio-pill--cobalt">
                   <span className="pill-dot" aria-hidden="true" />
-                  <span>Try Live Settlement</span>
+                  <span>Simulate Recovery Flow</span>
                 </a>
               </div>
             </div>
@@ -718,7 +726,7 @@ export default function LandingPage({ onHeaderThemeChange }) {
         }}
       >
         <div className="studio-container">
-          <CrosshairRail label="Verification Pipeline" style={{ marginBottom: 28 }} />
+          <CrosshairRail label="Evidence & Recovery Pipeline" style={{ marginBottom: 28 }} />
           <div
             style={{
               display: "grid",
@@ -768,12 +776,12 @@ export default function LandingPage({ onHeaderThemeChange }) {
               <div className="eyebrow" style={{ marginBottom: 14 }}>
                 Developer Experience
               </div>
-              <h2 className="display-sub">Ship oracle settlement in eleven lines.</h2>
+              <h2 className="display-sub">Ship off-chain evidence first. Anchor when ready.</h2>
             </div>
             <div className="col-span-5">
               <p className="body-lead">
-                Compare building idempotent queues, Falcon-1024 signing, and box MBR accounting from
-                scratch against dropping in the v2.0 SDK.
+                Compare building 3-axis recovery state machines, hash-chained receipts, and outbox
+                reconcilers from scratch against dropping in AlgoPay v2.0.
               </p>
             </div>
           </div>
@@ -807,10 +815,10 @@ export default function LandingPage({ onHeaderThemeChange }) {
               <div className="eyebrow" style={{ marginBottom: 12 }}>
                 Featured Workflows
               </div>
-              <h2 className="display-sub">Built for real payment rails.</h2>
+              <h2 className="display-sub">Built for agentic commerce recovery.</h2>
             </div>
             <a href="#/demo" className="studio-pill studio-pill--ghost-light">
-              Explore all in demo →
+              Simulate all flows →
             </a>
           </div>
 
@@ -820,7 +828,7 @@ export default function LandingPage({ onHeaderThemeChange }) {
                 key={item.id}
                 href={item.href}
                 className="usecase-item"
-                onClick={() => handleUseCaseClick(item.demoAction)}
+                onClick={() => handleUseCaseClick(item.demoScenario)}
               >
                 <UseCaseArt variant={item.art} />
                 <div
@@ -875,10 +883,10 @@ export default function LandingPage({ onHeaderThemeChange }) {
         <div className="studio-container">
           <div style={{ marginBottom: 40, maxWidth: 680 }}>
             <div className="eyebrow" style={{ marginBottom: 12 }}>
-              Trust Model
+              Three-Axis State Model
             </div>
             <h2 className="display-sub">
-              The contract never trusts your server. It trusts the proof.
+              Three independent axes. Zero conflated statuses.
             </h2>
           </div>
 
@@ -894,13 +902,13 @@ export default function LandingPage({ onHeaderThemeChange }) {
                     marginBottom: 20,
                   }}
                 >
-                  TRADITIONAL DATABASE TRUST
+                  LEGACY SINGLE-STATUS ENUM
                 </div>
                 {[
-                  "Buyer finishes checkout",
-                  "Backend toggles paid = true in database",
-                  "Frontend trusts unverified API response",
-                  "Single compromised server can forge unlocks",
+                  "Collapses payment, delivery & anchoring into one field",
+                  "Retries on dropped HTTP responses risk duplicate charges",
+                  "Refunds overwrite historical settled rows silently",
+                  "Pending receipts lack domain separation from final proofs",
                 ].map((line, i) => (
                   <div
                     key={line}
@@ -929,7 +937,7 @@ export default function LandingPage({ onHeaderThemeChange }) {
                     color: "var(--err-ink)",
                   }}
                 >
-                  Guarantee: operational database policy only
+                  Risk: ambiguous state, double charges, silent rewrites
                 </div>
               </div>
             </div>
@@ -949,13 +957,13 @@ export default function LandingPage({ onHeaderThemeChange }) {
                     marginBottom: 20,
                   }}
                 >
-                  ALGOPAY ORACLE v2.0 · APC-2 PROOF
+                  ALGOPAY v2.0 · 3-AXIS EVIDENCE
                 </div>
                 {[
-                  "Gateway webhook verified by raw-body HMAC",
-                  "OracleSigner signs length-prefixed APC-2 digest",
-                  "AlgoPayOracleV2 checks Falcon-1024 / Hybrid on-chain",
-                  "ARC-28 PaymentVerifiedV2 event & replay lock written",
+                  "PaymentState, FulfillmentState & AttestationState persisted separately",
+                  "Idempotency key + terms fingerprint block duplicate payments",
+                  "Compensating actions (refund, reversal, chargeback, remedy) stay off-chain",
+                  "ProofVerifier rejects compensating & StatusReceipt inputs by default",
                 ].map((line, i) => (
                   <div
                     key={line}
@@ -993,7 +1001,7 @@ export default function LandingPage({ onHeaderThemeChange }) {
                     color: "var(--lime)",
                   }}
                 >
-                  Guarantee: verifiable post-quantum cryptography
+                  Guarantee: append-only history &amp; optional #782200127 finality
                 </div>
               </div>
             </div>
@@ -1027,10 +1035,10 @@ export default function LandingPage({ onHeaderThemeChange }) {
 
         <div className="studio-container" style={{ position: "relative", zIndex: 1 }}>
           <div className="eyebrow" style={{ color: "var(--cyan-ribbon)", marginBottom: 18 }}>
-            Cryptographic Agility
+            Off-Chain Default &amp; Post-Quantum Anchoring
           </div>
           <h2 className="display-section" style={{ maxWidth: "15ch", marginBottom: "clamp(40px, 6vw, 72px)" }}>
-            Post-quantum security. Built in from day one.
+            Off-chain today. Post-quantum ready.
           </h2>
 
           <div
@@ -1102,20 +1110,20 @@ export default function LandingPage({ onHeaderThemeChange }) {
         }}
       >
         <div className="studio-container">
-          <h2 className="display-section" style={{ maxWidth: "14ch", marginBottom: 32 }}>
-            Verify your first payment on-chain.
+          <h2 className="display-section" style={{ maxWidth: "15ch", marginBottom: 32 }}>
+            Simulate dropped-response recovery now.
           </h2>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 48 }}>
             <a href="#/demo" className="studio-pill studio-pill--white">
-              <span>Open Live Demo</span>
+              <span>Run Simulated Demo</span>
               <span className="pill-dot" aria-hidden="true" />
             </a>
             <a href="#/dashboard" className="studio-pill studio-pill--ghost-dark">
-              Developer Dashboard
+              Verification Explorer
             </a>
           </div>
 
-          <CrosshairRail label="Live Network Telemetry" style={{ marginBottom: 24 }} />
+          <CrosshairRail label="Telemetry & Optional Anchor" style={{ marginBottom: 24 }} />
 
           <div
             style={{
@@ -1128,8 +1136,8 @@ export default function LandingPage({ onHeaderThemeChange }) {
             {[
               ["TOTAL VERIFIED", stats?.total_verified ?? "—"],
               ["ACTIVE ORACLES", stats?.active_oracle_count ?? stats?.oracle_count ?? "—"],
-              ["NETWORK", networkLabel],
-              ["APP ID", stats?.app_id ? `#${stats.app_id}` : "—"],
+              ["DEFAULT MODE", "Off-Chain"],
+              ["OPT-IN APP ID", stats?.app_id ? `#${stats.app_id}` : "#782200127"],
             ].map(([label, value]) => (
               <div key={label} style={{ paddingBlock: 12 }}>
                 <div
@@ -1169,8 +1177,8 @@ export default function LandingPage({ onHeaderThemeChange }) {
                 ALGOPAY ORACLE
               </div>
               <p style={{ color: "var(--ink-muted-light)", fontSize: "0.9375rem", maxWidth: "34ch" }}>
-                Programmable fiat payment verification for Algorand. MIT licensed, post-quantum
-                ready, zero server admin keys.
+                Off-chain-first payment-to-fulfillment evidence and safe recovery for agentic
+                commerce. Optional Falcon-1024 Algorand anchoring, zero server admin keys.
               </p>
             </div>
 

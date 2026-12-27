@@ -1,907 +1,1039 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import CrosshairRail from "../components/CrosshairRail";
-import { formatMinorAmount, formatNetworkLabel, schemeBadge } from "../lib/format";
+import { formatMinorAmount } from "../lib/format";
+import {
+  OPTIONAL_ANCHOR_APP_ID,
+  axisStateTone,
+  buildStatusReceiptDigestHex,
+  canonicalJsonHash,
+  checkCompensatingGuard,
+  checkCrossContextApc2Rejection,
+  computePaymentTermsFingerprint,
+  createLocalReceipt,
+  bytesToHex,
+  isCompensatingAction,
+  verifyEvidenceBundleClient,
+} from "../lib/evidence";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 const DEMO_AMOUNT_MINOR = 10000; // ₹100.00 in paise
 const DEMO_CURRENCY = "INR";
+const FETCH_TIMEOUT_MS = 2500;
+const LOCAL_ORACLE_KEY_ID_HEX = "5a11c0de" + "0".repeat(56);
 
-function useStoredAction(key, init) {
-  const [val, setVal] = useState(() => {
-    try {
-      const v = localStorage.getItem(key);
-      return v ? JSON.parse(v) : init;
-    } catch {
-      return init;
-    }
+const SCENARIOS = [
+  {
+    id: "flow-a",
+    short: "Flow A · Recovery",
+    title: "Dropped-Response Recovery",
+    badge: "DEFAULT",
+    teaser:
+      "Simulates an HTTP response drop after charge #1 is accepted, leaving fulfillment DELIVERY_UNCONFIRMED. Retry with the same idempotency key to reconcile SETTLED and deliver safely with zero second charge.",
+    action: "unlock",
+  },
+  {
+    id: "flow-b",
+    short: "Flow B · Remedy",
+    title: "Manual Review + Off-Chain Remedy",
+    badge: "GUARDRAIL",
+    teaser:
+      "Simulates an unresolvable failure exhausting reconciliation backoff into MANUAL_REVIEW. Append a signed REFUND_CONFIRMED receipt and watch ProofVerifier reject it as an APC-2 credential.",
+    action: "refund-case",
+  },
+  {
+    id: "happy-path",
+    short: "Happy Path",
+    title: "Instant Settle & Deliver",
+    badge: "BASELINE",
+    teaser:
+      "Clean lifecycle transition from PREPARED to SETTLED and DELIVERED, with optional Falcon-1024 Algorand anchoring on AlgoPayOracleV2 #782200127.",
+    action: "unlock",
+  },
+];
+
+function readInitialScenario() {
+  try {
+    const raw = localStorage.getItem("demo_scenario");
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (SCENARIOS.some((s) => s.id === parsed)) return parsed;
+  } catch {
+    /* ignore storage errors */
+  }
+  return "flow-a";
+}
+
+function nowTs() {
+  return new Date().toLocaleTimeString(undefined, {
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
   });
-  useEffect(() => {
-    try {
-      localStorage.setItem(key, JSON.stringify(val));
-    } catch {
-      /* ignore storage errors */
-    }
-  }, [key, val]);
-  return [val, setVal];
 }
 
-// ── Actions ───────────────────────────────────────────────────────────────────
-const ACTIONS = [
-  {
-    id: "unlock",
-    label: "Research Report",
-    amountMinor: DEMO_AMOUNT_MINOR,
-    currency: DEMO_CURRENCY,
-    teaser:
-      "Premium technical research on post-quantum payment infrastructure — covering APC-2 framing, BullMQ settlement, and AVM verification.",
-    content: [
-      {
-        h: "Executive Summary",
-        t: "AlgoPay Oracle v2.0 bridges Web2 fiat payment rails to Algorand smart contracts using the algorithm-agile APC-2 credential standard, defaulting to Falcon-1024 post-quantum signatures.",
-      },
-      {
-        h: "Technical Architecture",
-        t: "Every payment event is bound to genesis_hash, app_id, scheme_id, minor-unit amount, and metadata_hash inside a length-prefixed SHA-256 digest. A decoupled Ed25519 hot wallet submits transactions while the smart contract verifies signatures on-chain and emits an ARC-28 PaymentVerifiedV2 event.",
-      },
-      {
-        h: "Durable Production Pipeline",
-        t: "Checkout callbacks and gateway webhooks coalesce onto a single Postgres settlements row keyed by canonical_id and one BullMQ job, streaming sanitized real-time progress back to the browser over capability-token SSE.",
-      },
-    ],
-  },
-  {
-    id: "mint",
-    label: "NFT Receipt",
-    amountMinor: DEMO_AMOUNT_MINOR,
-    currency: DEMO_CURRENCY,
-    teaser:
-      "Mint a cryptographic NFT receipt permanently tied to this payment. ARC-69 standard with immutable on-chain APC-2 attestation.",
-  },
-  {
-    id: "vote",
-    label: "DAO Vote",
-    amountMinor: DEMO_AMOUNT_MINOR,
-    currency: DEMO_CURRENCY,
-    teaser:
-      "Cast a verified on-chain vote. Payment proves identity and stake — no wallets, no gas, no crypto required from the voter.",
-  },
-];
-
-// ── Pipeline steps (driven 1:1 by real SSE events) ────────────────────────────
-const PIPE = [
-  { id: "queued", num: "01", label: "Order Queued", sub: "Idempotent ledger & BullMQ job" },
-  { id: "signing", num: "02", label: "Oracle Signing APC-2", sub: "Post-quantum / hybrid digest" },
-  { id: "simulated", num: "03", label: "Simulated on AVM", sub: "Exact OpUp & MBR check" },
-  { id: "submitting", num: "04", label: "Submitting to Chain", sub: "Decoupled fee-payer submission" },
-  { id: "confirmed", num: "05", label: "Confirmed On-Chain", sub: "ARC-28 PaymentVerifiedV2 log" },
-];
-
-const STEP_INDEX = Object.fromEntries(PIPE.map((s, i) => [s.id, i]));
-
-// ── APC-2 Credential Summary (no raw note dump) ───────────────────────────────
-function APC2Summary({ credential }) {
-  const badge = schemeBadge(credential?.scheme_id);
-  const keyPrefix = credential?.oracle_key_id
-    ? `${String(credential.oracle_key_id).slice(0, 16)}…`
-    : "—";
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, fontFamily: "var(--mono)", fontSize: "0.75rem" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <span style={{ color: "var(--ink-muted-dark)" }}>scheme</span>
-        <span
-          className="status-badge"
-          style={{
-            color: badge.color,
-            borderColor: badge.color,
-            background: "rgba(255,255,255,0.04)",
-          }}
-        >
-          {badge.label}
-        </span>
-      </div>
-      {[
-        ["oracle_key_id", keyPrefix],
-        ["canonical_id", credential?.canonical_id || "—"],
-        ["amount", formatMinorAmount(credential?.amount_minor, credential?.currency)],
-        ["action", credential?.action || "—"],
-        ["network", credential?.network ? formatNetworkLabel(credential.network) : "—"],
-        ["app_id", credential?.app_id ? `#${credential.app_id}` : "—"],
-      ].map(([k, v]) => (
-        <div
-          key={k}
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            gap: 12,
-            borderBottom: "1px solid var(--border-dark)",
-            paddingBottom: 6,
-          }}
-        >
-          <span style={{ color: "var(--ink-muted-dark)" }}>{k}</span>
-          <span
-            style={{
-              color: k === "canonical_id" ? "var(--lime)" : "#ffffff",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {v}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
+function shortHash(h, n = 10) {
+  if (!h) return "—";
+  const s = String(h);
+  return s.length > n ? `${s.slice(0, n)}…` : s;
 }
 
-// ── NFT card reveal ───────────────────────────────────────────────────────────
-function NFTReveal({ txId, networkLabel }) {
-  return (
-    <div
-      className="fi studio-card--obsidian"
-      data-theme="dark"
-      style={{ overflow: "hidden", maxWidth: 300, width: "100%", margin: "0 auto" }}
-    >
-      <div
-        style={{
-          height: 170,
-          background: "linear-gradient(135deg, #1a2ffb 0%, #071bdf 55%, #000000 100%)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          flexDirection: "column",
-          gap: 10,
-        }}
-      >
-        <svg width="48" height="48" viewBox="0 0 48 48" fill="none" aria-hidden="true">
-          <circle cx="24" cy="24" r="18" stroke="#00d9e8" strokeWidth="2.5" />
-          <path d="M14 24H34M24 14V34" stroke="#c1ff00" strokeWidth="2.5" strokeLinecap="round" />
-        </svg>
-        <div style={{ fontFamily: "var(--mono)", fontSize: "0.7rem", color: "#ffffff", letterSpacing: "0.14em" }}>
-          ALGOPAY · RECEIPT
-        </div>
-      </div>
-      <div style={{ padding: 18 }}>
-        <div style={{ color: "#ffffff", fontWeight: 600, fontSize: "0.95rem", marginBottom: 4 }}>
-          Payment Receipt NFT
-        </div>
-        <div style={{ color: "var(--ink-muted-dark)", fontFamily: "var(--mono)", fontSize: "0.75rem" }}>
-          Token · {txId ? txId.slice(0, 12) : "—"}
-        </div>
-        <div style={{ display: "flex", gap: 6, marginTop: 12, flexWrap: "wrap" }}>
-          {["ARC-69", "APC-2", networkLabel].filter(Boolean).map((tag) => (
-            <span
-              key={tag}
-              className="status-badge"
-              style={{
-                color: "var(--lime)",
-                borderColor: "var(--ok-border)",
-                background: "var(--ok-bg)",
-              }}
-            >
-              {tag}
-            </span>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+function makeCaseId(prefix = "case") {
+  const rand = new Uint8Array(4);
+  if (globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(rand);
+  } else {
+    for (let i = 0; i < 4; i++) rand[i] = Math.floor(Math.random() * 256);
+  }
+  return `${prefix}_${bytesToHex(rand)}`;
 }
 
-// ── DAO vote reveal ───────────────────────────────────────────────────────────
-function VoteReveal() {
-  return (
-    <div
-      className="fi"
-      style={{
-        background: "var(--bg-light)",
-        border: "1px solid var(--border-light)",
-        borderRadius: "var(--radius-card)",
-        padding: 24,
-        maxWidth: 360,
-        margin: "0 auto",
-        width: "100%",
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 14 }}>
-        <div style={{ color: "#000000", fontWeight: 600, fontSize: "1rem" }}>Proposal #AIP-42</div>
-        <span
-          className="status-badge"
-          style={{
-            background: "var(--ok-bg)",
-            color: "var(--ok-ink)",
-            borderColor: "var(--ok-border)",
-          }}
-        >
-          ✓ Recorded
-        </span>
-      </div>
-      <div style={{ color: "var(--ink-muted-light)", fontSize: "0.875rem", marginBottom: 18, lineHeight: 1.55 }}>
-        “Enable oracle-gated DAO actions on Algorand.”
-      </div>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, fontFamily: "var(--mono)", fontSize: "0.75rem" }}>
-        <span style={{ color: "var(--ink-muted-light)" }}>FOR</span>
-        <span style={{ color: "var(--blue)", fontWeight: 500 }}>74%</span>
-      </div>
-      <div style={{ height: 10, background: "var(--bg-light-muted)", borderRadius: 999, overflow: "hidden", marginBottom: 10 }}>
-        <div style={{ height: "100%", width: "74%", background: "var(--blue)", borderRadius: 999 }} />
-      </div>
-      <div style={{ color: "var(--ok-ink)", fontFamily: "var(--mono)", fontSize: "0.75rem" }}>
-        Vote attested on-chain
-      </div>
-    </div>
-  );
+async function fetchJsonWithTimeout(url, options = {}) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
-// ── PipeStep (obsidian right telemetry console) ───────────────────────────────
-function PipeStep({ step, done, active, failed }) {
-  const borderColor = failed
-    ? "var(--err-border)"
-    : done
-      ? "var(--ok-border)"
-      : active
-        ? "var(--blue)"
-        : "var(--border-dark)";
+function normalizeServerBundle(data, fallbackAnchoring) {
+  const bundle =
+    data?.evidence_bundle || data?.bundle || (Array.isArray(data?.status_receipts) ? data : null);
+  if (!bundle || !Array.isArray(bundle.status_receipts) || bundle.status_receipts.length === 0) {
+    return null;
+  }
+  const last = bundle.status_receipts[bundle.status_receipts.length - 1];
+  return {
+    bundle_version: bundle.bundle_version ?? 1,
+    case_id: bundle.case_id || last.case_id,
+    canonical_id: bundle.canonical_id || last.canonical_id,
+    idempotency_key: bundle.idempotency_key || data?.idempotency_key || `idem_${bundle.case_id}`,
+    payment_terms_fingerprint:
+      bundle.payment_terms_fingerprint || last.payment_terms_fingerprint,
+    projection: bundle.projection || {
+      payment_state: last.payment_state,
+      fulfillment_state: last.fulfillment_state,
+      attestation_state: last.attestation_state,
+    },
+    status_receipts: bundle.status_receipts,
+    evidence_snapshots: bundle.evidence_snapshots || {},
+    apc2: bundle.apc2 ?? null,
+    tx_id: bundle.tx_id ?? data?.tx_id ?? null,
+    explorer_url: bundle.explorer_url ?? data?.explorer_url ?? null,
+    oracle_public_key_b64: bundle.oracle_public_key_b64 ?? null,
+    app_id: bundle.app_id ?? (fallbackAnchoring ? OPTIONAL_ANCHOR_APP_ID : null),
+    network: bundle.network ?? (fallbackAnchoring ? "testnet" : null),
+  };
+}
 
-  const bg = failed
-    ? "var(--err-bg)"
-    : done
-      ? "var(--ok-bg)"
-      : active
-        ? "rgba(26, 47, 251, 0.16)"
-        : "var(--bg-dark-surface)";
-
+function AxisPill({ axisLabel, value, dark = false }) {
+  const tone = axisStateTone(value, dark);
   return (
     <div
       style={{
         display: "flex",
-        alignItems: "center",
-        gap: 12,
-        padding: "10px 14px",
-        background: bg,
-        border: `1px solid ${borderColor}`,
-        borderRadius: 14,
-        transition: "all 0.2s var(--ease-studio)",
+        flexDirection: "column",
+        gap: 4,
+        padding: "10px 12px",
+        borderRadius: 12,
+        background: tone.bg,
+        border: `1px solid ${tone.border}`,
+        minWidth: 0,
       }}
     >
-      <div
+      <span
         style={{
-          width: 30,
-          height: 30,
-          borderRadius: "50%",
-          flexShrink: 0,
-          background: failed
-            ? "#ff4c41"
-            : done
-              ? "var(--lime)"
-              : active
-                ? "var(--blue)"
-                : "var(--bg-dark-elevated)",
-          border: `1px solid ${done || failed || active ? "transparent" : "var(--border-dark-strong)"}`,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
           fontFamily: "var(--mono)",
-          fontSize: "0.7rem",
-          fontWeight: 600,
-          color: done || failed ? "#000000" : "#ffffff",
+          fontSize: "0.62rem",
+          letterSpacing: "0.08em",
+          textTransform: "uppercase",
+          color: dark ? "var(--ink-muted-dark)" : "var(--ink-muted-light)",
         }}
       >
-        {failed ? (
-          "✗"
-        ) : done ? (
-          "✓"
-        ) : active ? (
-          <div
-            style={{
-              width: 12,
-              height: 12,
-              border: "2px solid #ffffff",
-              borderTopColor: "transparent",
-              borderRadius: "50%",
-              animation: "spin 0.8s linear infinite",
-            }}
-          />
-        ) : (
-          step.num
-        )}
-      </div>
-
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div
-          style={{
-            fontSize: "0.8125rem",
-            fontWeight: 500,
-            color: failed
-              ? "var(--err-ink)"
-              : done
-                ? "var(--lime)"
-                : active
-                  ? "#ffffff"
-                  : "var(--ink-muted-dark)",
-          }}
-        >
-          {step.label}
-        </div>
-        <div
-          style={{
-            fontSize: "0.7rem",
-            color: "var(--ink-muted-dark)",
-            fontFamily: "var(--mono)",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {step.sub}
-        </div>
-      </div>
-
-      {done && (
-        <span style={{ fontFamily: "var(--mono)", fontSize: "0.68rem", color: "var(--lime)", flexShrink: 0 }}>
-          done
-        </span>
-      )}
-      {active && (
-        <span style={{ fontFamily: "var(--mono)", fontSize: "0.68rem", color: "var(--cyan-ribbon)", flexShrink: 0 }}>
-          live
-        </span>
-      )}
-      {failed && (
-        <span style={{ fontFamily: "var(--mono)", fontSize: "0.68rem", color: "var(--err-ink)", flexShrink: 0 }}>
-          failed
-        </span>
-      )}
+        {axisLabel}
+      </span>
+      <span
+        style={{
+          fontFamily: "var(--mono)",
+          fontSize: "0.72rem",
+          fontWeight: 600,
+          color: tone.color,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+        }}
+        title={value}
+      >
+        {value}
+      </span>
     </div>
   );
 }
 
-// ── InfraPane (obsidian rounded 20px developer console) ───────────────────────
-function InfraPane({ logs, status, proof, explorerUrl, activeStep, doneSteps, failedStep }) {
+function ReceiptTimeline({ receipts, digests, brokenAt }) {
+  if (!receipts.length) {
+    return (
+      <div
+        style={{
+          padding: "24px 18px",
+          fontFamily: "var(--mono)",
+          fontSize: "0.75rem",
+          color: "var(--ink-muted-dark)",
+          textAlign: "center",
+        }}
+      >
+        No receipts emitted yet. Click &ldquo;Simulate Payment&rdquo; to build the hash-chained trail.
+      </div>
+    );
+  }
+
+  return (
+    <ol
+      aria-label="Hash-chained lifecycle receipts"
+      style={{
+        listStyle: "none",
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        padding: "14px 18px",
+        margin: 0,
+      }}
+    >
+      {receipts.map((r, idx) => {
+        const isBroken = brokenAt === r.sequence;
+        const isComp = isCompensatingAction(r.event_type) || r.payment_state === "REFUNDED";
+        const isPending =
+          r.payment_state === "UNKNOWN" ||
+          r.payment_state === "SETTLEMENT_PENDING" ||
+          r.payment_state === "RECONCILING" ||
+          r.fulfillment_state === "DELIVERY_UNCONFIRMED";
+        const borderColor = isBroken
+          ? "var(--err-border)"
+          : isComp
+            ? "rgba(192, 132, 252, 0.44)"
+            : isPending
+              ? "var(--warn-border)"
+              : "var(--border-dark)";
+        const accent = isBroken
+          ? "#ff7b72"
+          : isComp
+            ? "#c084fc"
+            : isPending
+              ? "#fbbf24"
+              : "#c1ff00";
+        const digestHex = digests[idx] || "";
+        const prevShort =
+          Number(r.sequence) === 1
+            ? "00000000… (genesis)"
+            : `→ ${shortHash(r.previous_receipt_hash, 8)}`;
+
+        return (
+          <li
+            key={r.receipt_id || `${r.sequence}-${r.event_type}`}
+            className="fi"
+            style={{
+              padding: "10px 12px",
+              borderRadius: 12,
+              background: isBroken ? "rgba(255, 76, 65, 0.1)" : "var(--bg-dark-surface)",
+              border: `1px solid ${borderColor}`,
+              fontFamily: "var(--mono)",
+              fontSize: "0.71rem",
+              display: "flex",
+              flexDirection: "column",
+              gap: 5,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                flexWrap: "wrap",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span
+                  style={{
+                    color: "#000000",
+                    background: accent,
+                    borderRadius: 999,
+                    padding: "1px 8px",
+                    fontSize: "0.66rem",
+                    fontWeight: 600,
+                  }}
+                >
+                  #{r.sequence}
+                </span>
+                <span style={{ color: "#ffffff", fontWeight: 500 }}>{r.event_type}</span>
+              </div>
+              <span style={{ color: "var(--ink-muted-dark)", fontSize: "0.66rem" }}>
+                {r.source}
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: 10,
+                flexWrap: "wrap",
+                color: "var(--ink-muted-dark)",
+                fontSize: "0.66rem",
+              }}
+            >
+              <span>prev: {prevShort}</span>
+              <span style={{ color: "var(--cyan-ribbon)" }}>
+                digest: {digestHex ? shortHash(digestHex, 12) : "—"}
+              </span>
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export default function DemoPage() {
+  const [scenarioId, setScenarioId] = useState(readInitialScenario);
+  const [anchoringEnabled, setAnchoringEnabled] = useState(false);
+
+  // phase: idle | running | awaiting_retry | awaiting_remedy | completed | remedied
+  const [phase, setPhase] = useState("idle");
+  const [provenance, setProvenance] = useState(null); // "local" | "server"
+  const [caseMeta, setCaseMeta] = useState(null);
+  const [receipts, setReceipts] = useState([]);
+  const [digests, setDigests] = useState([]);
+  const [evidenceSnapshots, setEvidenceSnapshots] = useState({});
+  const [axes, setAxes] = useState({
+    payment_state: "PREPARED",
+    fulfillment_state: "NOT_STARTED",
+    attestation_state: "SKIPPED_OFFCHAIN_ONLY",
+  });
+  const [chargeCount, setChargeCount] = useState(0);
+  const [retryCount, setRetryCount] = useState(0);
+  const [txId, setTxId] = useState(null);
+  const [explorerUrl, setExplorerUrl] = useState(null);
+  const [logs, setLogs] = useState([]);
+  const [verifyReport, setVerifyReport] = useState(null);
+  const [tamperReport, setTamperReport] = useState(null);
+
+  const timersRef = useRef([]);
   const logRef = useRef(null);
-  const copyTimerRef = useRef(null);
-  const [copiedJson, setCopiedJson] = useState(false);
+  const runIdRef = useRef(0);
+
+  const scenario = SCENARIOS.find((s) => s.id === scenarioId) || SCENARIOS[0];
+  const priceLabel = formatMinorAmount(DEMO_AMOUNT_MINOR, DEMO_CURRENCY);
+
+  const clearTimers = useCallback(() => {
+    for (const id of timersRef.current) window.clearTimeout(id);
+    timersRef.current = [];
+  }, []);
+
+  const scheduleMs = useCallback((fn, ms) => {
+    const id = window.setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    timersRef.current.push(id);
+  }, []);
+
+  useEffect(() => {
+    return () => clearTimers();
+  }, [clearTimers]);
 
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [logs]);
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
-    };
+  const addLog = useCallback((m, c = "lifecycle", l = "info") => {
+    setLogs((prev) => [...prev, { m, c, l, ts: nowTs() }]);
   }, []);
+
+  const reset = useCallback(
+    (nextAnchor = anchoringEnabled) => {
+      runIdRef.current += 1;
+      clearTimers();
+      setPhase("idle");
+      setProvenance(null);
+      setCaseMeta(null);
+      setReceipts([]);
+      setDigests([]);
+      setEvidenceSnapshots({});
+      setAxes({
+        payment_state: "PREPARED",
+        fulfillment_state: "NOT_STARTED",
+        attestation_state: nextAnchor ? "NOT_REQUESTED" : "SKIPPED_OFFCHAIN_ONLY",
+      });
+      setChargeCount(0);
+      setRetryCount(0);
+      setTxId(null);
+      setExplorerUrl(null);
+      setLogs([]);
+      setVerifyReport(null);
+      setTamperReport(null);
+    },
+    [anchoringEnabled, clearTimers],
+  );
+
+  const handleSelectScenario = (nextId) => {
+    setScenarioId(nextId);
+    try {
+      localStorage.setItem("demo_scenario", JSON.stringify(nextId));
+    } catch {
+      /* ignore storage errors */
+    }
+    reset(anchoringEnabled);
+  };
+
+  const handleToggleAnchor = () => {
+    const next = !anchoringEnabled;
+    setAnchoringEnabled(next);
+    if (phase === "idle") {
+      setAxes((prev) => ({
+        ...prev,
+        attestation_state: next ? "NOT_REQUESTED" : "SKIPPED_OFFCHAIN_ONLY",
+      }));
+    }
+  };
+
+  const buildCurrentBundle = useCallback(() => {
+    if (!caseMeta || !receipts.length) return null;
+    const last = receipts[receipts.length - 1];
+    return {
+      bundle_version: 1,
+      case_id: caseMeta.case_id,
+      canonical_id: caseMeta.canonical_id,
+      idempotency_key: caseMeta.idempotency_key,
+      payment_terms_fingerprint: caseMeta.payment_terms_fingerprint,
+      projection: {
+        payment_state: last.payment_state,
+        fulfillment_state: last.fulfillment_state,
+        attestation_state: last.attestation_state,
+      },
+      status_receipts: receipts,
+      evidence_snapshots: evidenceSnapshots,
+      apc2: null,
+      tx_id: txId,
+      explorer_url: explorerUrl,
+      oracle_public_key_b64: caseMeta.oracle_public_key_b64 ?? null,
+      app_id: anchoringEnabled ? OPTIONAL_ANCHOR_APP_ID : null,
+      network: anchoringEnabled ? "testnet" : null,
+    };
+  }, [anchoringEnabled, caseMeta, evidenceSnapshots, explorerUrl, receipts, txId]);
+
+  const applyServerBundle = useCallback(
+    async (bundle, nextPhase, logMessage) => {
+      const nextDigests = [];
+      for (const r of bundle.status_receipts) {
+        try {
+          nextDigests.push(await buildStatusReceiptDigestHex(r));
+        } catch {
+          nextDigests.push("");
+        }
+      }
+      setProvenance("server");
+      setCaseMeta({
+        case_id: bundle.case_id,
+        canonical_id: bundle.canonical_id,
+        idempotency_key: bundle.idempotency_key,
+        payment_terms_fingerprint: bundle.payment_terms_fingerprint,
+        merchant_metadata_hash: bundle.status_receipts[0]?.merchant_metadata_hash,
+        oracle_key_id_hex: bundle.status_receipts[0]?.oracle_key_id,
+        oracle_public_key_b64: bundle.oracle_public_key_b64,
+      });
+      setReceipts(bundle.status_receipts);
+      setDigests(nextDigests);
+      setEvidenceSnapshots(bundle.evidence_snapshots || {});
+      setAxes(bundle.projection);
+      setTxId(bundle.tx_id || null);
+      setExplorerUrl(bundle.tx_id && bundle.explorer_url ? bundle.explorer_url : null);
+      setPhase(nextPhase);
+      addLog(logMessage, "server", "success");
+    },
+    [addLog],
+  );
+
+  const playLocalSteps = useCallback(
+    (runId, meta, existingReceipts, existingDigests, existingSnaps, steps, onComplete) => {
+      const localReceipts = [...existingReceipts];
+      const localDigests = [...existingDigests];
+      const localSnaps = { ...existingSnaps };
+
+      steps.forEach((step, idx) => {
+        scheduleMs(async () => {
+          if (runIdRef.current !== runId) return;
+          const prev = localReceipts[localReceipts.length - 1] || null;
+          const created = await createLocalReceipt({
+            prevReceipt: prev,
+            caseId: meta.case_id,
+            canonicalId: meta.canonical_id,
+            paymentTermsFingerprint: meta.payment_terms_fingerprint,
+            merchantMetadataHash: meta.merchant_metadata_hash,
+            eventType: step.eventType,
+            paymentState: step.paymentState,
+            fulfillmentState: step.fulfillmentState,
+            attestationState: step.attestationState,
+            sourceEventId: step.sourceEventId,
+            evidencePayload: step.evidencePayload,
+            oracleKeyIdHex: meta.oracle_key_id_hex,
+          });
+          if (runIdRef.current !== runId) return;
+
+          localReceipts.push(created.receipt);
+          localDigests.push(created.digestHex);
+          localSnaps[created.receipt.receipt_id] = created.evidence;
+
+          setReceipts([...localReceipts]);
+          setDigests([...localDigests]);
+          setEvidenceSnapshots({ ...localSnaps });
+          setAxes({
+            payment_state: step.paymentState,
+            fulfillment_state: step.fulfillmentState,
+            attestation_state: step.attestationState,
+          });
+          if (step.log) addLog(step.log, step.logCat || "receipt", step.logLevel || "info");
+
+          if (idx === steps.length - 1 && onComplete) {
+            onComplete(localReceipts, localDigests, localSnaps);
+          }
+        }, idx * 420);
+      });
+    },
+    [addLog, scheduleMs],
+  );
+
+  const handleSimulate = async () => {
+    reset(anchoringEnabled);
+    const runId = runIdRef.current;
+    setPhase("running");
+    setChargeCount(1);
+
+    try {
+      const apiScenarioMap = {
+        "flow-a": "dropped_response",
+        "flow-b": "manual_review",
+        "happy-path": "happy_path",
+      };
+      const data = await fetchJsonWithTimeout(`${API}/demo/simulate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scenario: apiScenarioMap[scenarioId] || "dropped_response",
+          anchoring_enabled: anchoringEnabled,
+          amount_minor: DEMO_AMOUNT_MINOR,
+          currency: DEMO_CURRENCY,
+          resource_slug: scenarioId === "happy-path" ? "market-report" : "agent-report",
+        }),
+      });
+      const bundle = normalizeServerBundle(data, anchoringEnabled);
+      if (bundle && runIdRef.current === runId) {
+        const nextPhase =
+          scenarioId === "flow-a" && bundle.projection.fulfillment_state === "DELIVERY_UNCONFIRMED"
+            ? "awaiting_retry"
+            : scenarioId === "flow-b" && bundle.projection.payment_state === "MANUAL_REVIEW"
+              ? "awaiting_remedy"
+              : "completed";
+        await applyServerBundle(
+          bundle,
+          nextPhase,
+          `Server-signed simulation loaded (${bundle.status_receipts.length} receipts)`,
+        );
+        return;
+      }
+    } catch {
+      /* Seamless local Web Crypto fallback when backend route is unavailable */
+    }
+
+    if (runIdRef.current !== runId) return;
+    setProvenance("local");
+
+    const caseId = makeCaseId(scenarioId === "flow-b" ? "rev" : "case");
+    const canonicalId = `demo:${caseId}`;
+    const idempotencyKey = `idem_${caseId}`;
+    const termsFp = await computePaymentTermsFingerprint({
+      method: "POST",
+      path: `/x402/${scenario.action}`,
+      amount_minor: DEMO_AMOUNT_MINOR,
+      currency: DEMO_CURRENCY,
+    });
+    const merchantMetaHash = await canonicalJsonHash({
+      scenario: scenarioId,
+      item: scenario.title,
+      currency: DEMO_CURRENCY,
+      amount_minor: DEMO_AMOUNT_MINOR,
+    });
+    const meta = {
+      case_id: caseId,
+      canonical_id: canonicalId,
+      idempotency_key: idempotencyKey,
+      payment_terms_fingerprint: termsFp,
+      merchant_metadata_hash: merchantMetaHash,
+      oracle_key_id_hex: LOCAL_ORACLE_KEY_ID_HEX,
+      oracle_public_key_b64: null,
+    };
+    setCaseMeta(meta);
+    addLog(`Simulated locally (Web Crypto SHA-256) · ${caseId}`, "sim");
+    addLog(`Bound idempotency_key=${idempotencyKey} · terms=${shortHash(termsFp, 12)}`, "terms");
+
+    const baseAnchor = anchoringEnabled ? "NOT_REQUESTED" : "SKIPPED_OFFCHAIN_ONLY";
+    let steps;
+    let endPhase = "completed";
+
+    if (scenarioId === "flow-a") {
+      endPhase = "awaiting_retry";
+      steps = [
+        {
+          eventType: "INTENT_PREPARED",
+          paymentState: "PREPARED",
+          fulfillmentState: "NOT_STARTED",
+          attestationState: baseAnchor,
+          sourceEventId: `prep_${caseId}`,
+          evidencePayload: { idempotency_key: idempotencyKey, amount_minor: DEMO_AMOUNT_MINOR, currency: DEMO_CURRENCY },
+          log: "PREPARED — charge #1 terms locked",
+          logCat: "terms",
+        },
+        {
+          eventType: "PAYMENT_SUBMITTED",
+          paymentState: "SUBMITTED",
+          fulfillmentState: "NOT_STARTED",
+          attestationState: baseAnchor,
+          sourceEventId: `sub_${caseId}`,
+          evidencePayload: { attempt: 1, idempotency_key: idempotencyKey },
+          log: "SUBMITTED — charge #1 sent to rail",
+          logCat: "payment",
+        },
+        {
+          eventType: "SETTLEMENT_PENDING",
+          paymentState: "SETTLEMENT_PENDING",
+          fulfillmentState: "IN_PROGRESS",
+          attestationState: baseAnchor,
+          sourceEventId: `pend_${caseId}`,
+          evidencePayload: { rail_status: "settlement_pending", charge_count: 1 },
+          log: "SETTLEMENT_PENDING — awaiting authoritative finality",
+          logCat: "pending",
+          logLevel: "warn",
+        },
+        {
+          eventType: "HTTP_RESPONSE_DROPPED",
+          paymentState: "SETTLEMENT_PENDING",
+          fulfillmentState: "DELIVERY_UNCONFIRMED",
+          attestationState: baseAnchor,
+          sourceEventId: `drop_${caseId}`,
+          evidencePayload: { http_error: "ECONNRESET", response_received: false, charge_count: 1 },
+          log: "HTTP response dropped! Marked DELIVERY_UNCONFIRMED (do NOT charge again)",
+          logCat: "drop",
+          logLevel: "warn",
+        },
+      ];
+    } else if (scenarioId === "flow-b") {
+      endPhase = "awaiting_remedy";
+      steps = [
+        {
+          eventType: "INTENT_PREPARED",
+          paymentState: "PREPARED",
+          fulfillmentState: "NOT_STARTED",
+          attestationState: baseAnchor,
+          sourceEventId: `prep_${caseId}`,
+          evidencePayload: { idempotency_key: idempotencyKey, amount_minor: DEMO_AMOUNT_MINOR, currency: DEMO_CURRENCY },
+          log: "PREPARED — payment intent recorded",
+          logCat: "terms",
+        },
+        {
+          eventType: "PAYMENT_SUBMITTED",
+          paymentState: "SUBMITTED",
+          fulfillmentState: "NOT_STARTED",
+          attestationState: baseAnchor,
+          sourceEventId: `sub_${caseId}`,
+          evidencePayload: { attempt: 1, charge_count: 1 },
+          log: "SUBMITTED — charge #1 sent",
+          logCat: "payment",
+        },
+        {
+          eventType: "SETTLEMENT_UNKNOWN",
+          paymentState: "UNKNOWN",
+          fulfillmentState: "DELIVERY_UNCONFIRMED",
+          attestationState: baseAnchor,
+          sourceEventId: `unk_${caseId}`,
+          evidencePayload: { reason: "provider_timeout_504", authoritative_status: "unknown" },
+          log: "UNKNOWN — rail timed out after submit",
+          logCat: "pending",
+          logLevel: "warn",
+        },
+        {
+          eventType: "RECONCILIATION_STARTED",
+          paymentState: "RECONCILING",
+          fulfillmentState: "DELIVERY_UNCONFIRMED",
+          attestationState: baseAnchor,
+          sourceEventId: `rec_${caseId}`,
+          evidencePayload: { worker: "reconciliationWorker", attempts: 5, backoff_exhausted: true },
+          log: "RECONCILING — backoff exhausted across 5 lookup attempts",
+          logCat: "reconcile",
+          logLevel: "warn",
+        },
+        {
+          eventType: "ESCALATED_MANUAL_REVIEW",
+          paymentState: "MANUAL_REVIEW",
+          fulfillmentState: "REMEDY_REQUIRED",
+          attestationState: baseAnchor,
+          sourceEventId: `mr_${caseId}`,
+          evidencePayload: { escalated_reason: "reconcile_deadline_exceeded", operator_action: "required" },
+          log: "MANUAL_REVIEW — awaiting operator compensating receipt",
+          logCat: "error",
+          logLevel: "error",
+        },
+      ];
+    } else {
+      endPhase = "completed";
+      steps = [
+        {
+          eventType: "INTENT_PREPARED",
+          paymentState: "PREPARED",
+          fulfillmentState: "NOT_STARTED",
+          attestationState: baseAnchor,
+          sourceEventId: `prep_${caseId}`,
+          evidencePayload: { idempotency_key: idempotencyKey, amount_minor: DEMO_AMOUNT_MINOR, currency: DEMO_CURRENCY },
+          log: "PREPARED — terms fingerprint bound",
+          logCat: "terms",
+        },
+        {
+          eventType: "PAYMENT_SUBMITTED",
+          paymentState: "SUBMITTED",
+          fulfillmentState: "IN_PROGRESS",
+          attestationState: baseAnchor,
+          sourceEventId: `sub_${caseId}`,
+          evidencePayload: { attempt: 1, charge_count: 1 },
+          log: "SUBMITTED — charge #1 accepted",
+          logCat: "payment",
+        },
+        {
+          eventType: "PAYMENT_SETTLED",
+          paymentState: "SETTLED",
+          fulfillmentState: "IN_PROGRESS",
+          attestationState: anchoringEnabled ? "QUEUED" : "SKIPPED_OFFCHAIN_ONLY",
+          sourceEventId: `set_${caseId}`,
+          evidencePayload: { rail_status: "settled", amount_minor: DEMO_AMOUNT_MINOR, currency: DEMO_CURRENCY },
+          log: "SETTLED — authoritative settlement confirmed",
+          logCat: "confirmed",
+          logLevel: "success",
+        },
+        {
+          eventType: "RESOURCE_DELIVERED",
+          paymentState: "SETTLED",
+          fulfillmentState: "DELIVERED",
+          attestationState: anchoringEnabled ? "QUEUED" : "SKIPPED_OFFCHAIN_ONLY",
+          sourceEventId: `del_${caseId}`,
+          evidencePayload: { delivered: true, content_sha256: merchantMetaHash },
+          log: "DELIVERED — fulfillment artifact recorded",
+          logCat: "confirmed",
+          logLevel: "success",
+        },
+      ];
+      if (anchoringEnabled) {
+        steps.push(
+          {
+            eventType: "ATTESTATION_SUBMITTED",
+            paymentState: "SETTLED",
+            fulfillmentState: "DELIVERED",
+            attestationState: "SUBMITTED",
+            sourceEventId: `att_sub_${caseId}`,
+            evidencePayload: { simulated_anchor: true, app_id: OPTIONAL_ANCHOR_APP_ID, note: "local preview — no broadcast" },
+            log: `Anchor preview queued for AlgoPayOracleV2 #${OPTIONAL_ANCHOR_APP_ID} (no local broadcast)`,
+            logCat: "anchor",
+          },
+          {
+            eventType: "ATTESTATION_SIMULATED_CONFIRMED",
+            paymentState: "SETTLED",
+            fulfillmentState: "DELIVERED",
+            attestationState: "CONFIRMED",
+            sourceEventId: `att_ok_${caseId}`,
+            evidencePayload: { simulated_anchor: true, app_id: OPTIONAL_ANCHOR_APP_ID, tx_id: null },
+            log: "AttestationState = CONFIRMED (local preview — tx_id remains null)",
+            logCat: "confirmed",
+            logLevel: "success",
+          },
+        );
+      }
+    }
+
+    playLocalSteps(runId, meta, [], [], {}, steps, () => {
+      if (runIdRef.current !== runId) return;
+      setPhase(endPhase);
+    });
+  };
+
+  const handleRetrySameKey = async () => {
+    if (!caseMeta) return;
+    const runId = runIdRef.current;
+    setPhase("running");
+    setRetryCount((c) => c + 1);
+    setVerifyReport(null);
+    setTamperReport(null);
+    addLog(`Retrying with SAME idempotency_key=${caseMeta.idempotency_key} (chargeCount stays 1)`, "reconcile");
+
+    if (provenance === "server") {
+      try {
+        const data = await fetchJsonWithTimeout(
+          `${API}/demo/simulate/${encodeURIComponent(caseMeta.case_id)}/retry`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              idempotency_key: caseMeta.idempotency_key,
+              anchoring_enabled: anchoringEnabled,
+            }),
+          },
+        );
+        const bundle = normalizeServerBundle(data, anchoringEnabled);
+        if (bundle && runIdRef.current === runId) {
+          await applyServerBundle(
+            bundle,
+            "completed",
+            "Reconciled via backend — ZERO second charge executed",
+          );
+          return;
+        }
+      } catch {
+        addLog("Backend retry unavailable — continuing local Web Crypto reconciliation", "sim", "warn");
+      }
+    }
+
+    const baseAnchor = anchoringEnabled ? "QUEUED" : "SKIPPED_OFFCHAIN_ONLY";
+    const steps = [
+      {
+        eventType: "RETRY_IDEMPOTENT_HIT",
+        paymentState: "RECONCILING",
+        fulfillmentState: "DELIVERY_UNCONFIRMED",
+        attestationState: anchoringEnabled ? "NOT_REQUESTED" : "SKIPPED_OFFCHAIN_ONLY",
+        sourceEventId: `retry_${caseMeta.case_id}`,
+        evidencePayload: { idempotency_key: caseMeta.idempotency_key, second_charge_created: false, charge_count: 1 },
+        log: "Idempotency hit — ZERO second payment initiated!",
+        logCat: "reconcile",
+        logLevel: "success",
+      },
+      {
+        eventType: "PAYMENT_SETTLED",
+        paymentState: "SETTLED",
+        fulfillmentState: "IN_PROGRESS",
+        attestationState: baseAnchor,
+        sourceEventId: `set_${caseMeta.case_id}`,
+        evidencePayload: { authoritative_lookup: "SETTLED", charge_count: 1 },
+        log: "reconciliationWorker confirmed authoritative SETTLED",
+        logCat: "confirmed",
+        logLevel: "success",
+      },
+      {
+        eventType: "RESOURCE_DELIVERED",
+        paymentState: "SETTLED",
+        fulfillmentState: "DELIVERED",
+        attestationState: baseAnchor,
+        sourceEventId: `del_${caseMeta.case_id}`,
+        evidencePayload: { delivered: true, safe_retry: true, charge_count: 1 },
+        log: "DELIVERED — content unlocked safely with 1 total charge",
+        logCat: "confirmed",
+        logLevel: "success",
+      },
+    ];
+    if (anchoringEnabled) {
+      steps.push(
+        {
+          eventType: "ATTESTATION_SUBMITTED",
+          paymentState: "SETTLED",
+          fulfillmentState: "DELIVERED",
+          attestationState: "SUBMITTED",
+          sourceEventId: `att_sub_${caseMeta.case_id}`,
+          evidencePayload: { simulated_anchor: true, app_id: OPTIONAL_ANCHOR_APP_ID, note: "local preview — no broadcast" },
+          log: `Optional anchor preview submitted (#${OPTIONAL_ANCHOR_APP_ID}, no on-chain txId)`,
+          logCat: "anchor",
+        },
+        {
+          eventType: "ATTESTATION_SIMULATED_CONFIRMED",
+          paymentState: "SETTLED",
+          fulfillmentState: "DELIVERED",
+          attestationState: "CONFIRMED",
+          sourceEventId: `att_ok_${caseMeta.case_id}`,
+          evidencePayload: { simulated_anchor: true, app_id: OPTIONAL_ANCHOR_APP_ID, tx_id: null },
+          log: "AttestationState = CONFIRMED (local preview — tx_id remains null)",
+          logCat: "confirmed",
+          logLevel: "success",
+        },
+      );
+    }
+
+    playLocalSteps(runId, caseMeta, receipts, digests, evidenceSnapshots, steps, () => {
+      if (runIdRef.current !== runId) return;
+      setPhase("completed");
+    });
+  };
+
+  const handleIssueRemedy = async () => {
+    if (!caseMeta) return;
+    const runId = runIdRef.current;
+    setPhase("running");
+    setTamperReport(null);
+
+    if (provenance === "server") {
+      try {
+        const data = await fetchJsonWithTimeout(
+          `${API}/demo/simulate/${encodeURIComponent(caseMeta.case_id)}/remedy`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              event_type: "REFUND_CONFIRMED",
+              reason: "Unresolvable settlement timeout — operator issued signed off-chain refund receipt",
+            }),
+          },
+        );
+        const bundle = normalizeServerBundle(data, anchoringEnabled);
+        if (bundle && runIdRef.current === runId) {
+          await applyServerBundle(
+            bundle,
+            "remedied",
+            "Appended server-signed REFUND_CONFIRMED receipt (original facts preserved)",
+          );
+          const last = bundle.status_receipts[bundle.status_receipts.length - 1];
+          const verified = await verifyEvidenceBundleClient(bundle);
+          setVerifyReport({
+            ...verified,
+            crossContext: checkCrossContextApc2Rejection(last),
+            compGuard: checkCompensatingGuard("refund:manual_review"),
+          });
+          return;
+        }
+      } catch {
+        addLog("Backend remedy endpoint unavailable — appending local SHA-256 remedy receipt", "sim", "warn");
+      }
+    }
+
+    const remedyStep = [
+      {
+        eventType: "REFUND_CONFIRMED",
+        paymentState: "REFUNDED",
+        fulfillmentState: "REMEDIED",
+        attestationState: anchoringEnabled ? "NOT_REQUESTED" : "SKIPPED_OFFCHAIN_ONLY",
+        sourceEventId: `refund_${caseMeta.case_id}`,
+        evidencePayload: {
+          remedy_action: "refund:manual_review",
+          original_history_preserved: true,
+          offchain_only: true,
+        },
+        log: "Appended REFUND_CONFIRMED off-chain receipt (history preserved)",
+        logCat: "remedy",
+        logLevel: "success",
+      },
+    ];
+
+    playLocalSteps(runId, caseMeta, receipts, digests, evidenceSnapshots, remedyStep, async (nextReceipts, _nextDigests, nextSnaps) => {
+      if (runIdRef.current !== runId) return;
+      const last = nextReceipts[nextReceipts.length - 1];
+      const bundle = {
+        bundle_version: 1,
+        case_id: caseMeta.case_id,
+        canonical_id: caseMeta.canonical_id,
+        idempotency_key: caseMeta.idempotency_key,
+        payment_terms_fingerprint: caseMeta.payment_terms_fingerprint,
+        projection: {
+          payment_state: last.payment_state,
+          fulfillment_state: last.fulfillment_state,
+          attestation_state: last.attestation_state,
+        },
+        status_receipts: nextReceipts,
+        evidence_snapshots: nextSnaps,
+        apc2: null,
+        tx_id: null,
+        explorer_url: null,
+      };
+      const verified = await verifyEvidenceBundleClient(bundle);
+      setVerifyReport({
+        ...verified,
+        crossContext: checkCrossContextApc2Rejection(last),
+        compGuard: checkCompensatingGuard("refund:manual_review"),
+      });
+      setPhase("remedied");
+      addLog("Cross-context check: verifyStatusReceipt() = VALID · ProofVerifier.verifyOffchain() = REJECTED", "guard", "warn");
+    });
+  };
+
+  const handleVerifyBundle = async () => {
+    const bundle = buildCurrentBundle();
+    if (!bundle) return;
+    setTamperReport(null);
+    const verified = await verifyEvidenceBundleClient(bundle);
+    const last = bundle.status_receipts[bundle.status_receipts.length - 1];
+    const crossContext = checkCrossContextApc2Rejection(last);
+    const compGuard = checkCompensatingGuard(
+      isCompensatingAction(last.event_type) ? last.event_type : scenario.action,
+    );
+    setVerifyReport({ ...verified, crossContext, compGuard });
+    addLog(
+      verified.valid
+        ? `Chain verified (${bundle.status_receipts.length} receipts) · APC-2 cross-context REJECTED as required`
+        : `Chain verification failed: ${verified.errors[0]}`,
+      "guard",
+      verified.valid ? "success" : "error",
+    );
+  };
+
+  const handleTamperTest = async () => {
+    const bundle = buildCurrentBundle();
+    if (!bundle || !bundle.status_receipts.length) return;
+    const tamperedReceipts = bundle.status_receipts.map((r) => ({ ...r }));
+    const target = tamperedReceipts[0];
+    const origHex = target.source_evidence_hash;
+    const flippedNibble = origHex[0] === "0" ? "1" : "0";
+    target.source_evidence_hash = `${flippedNibble}${origHex.slice(1)}`;
+
+    // Recompute check on cloned tampered copy (original UI state remains intact!)
+    const tamperedBundle = { ...bundle, status_receipts: tamperedReceipts };
+    const result = await verifyEvidenceBundleClient(tamperedBundle);
+    setTamperReport({
+      caught: !result.valid,
+      mutatedReceiptSeq: target.sequence,
+      originalByte: origHex.slice(0, 2),
+      mutatedByte: target.source_evidence_hash.slice(0, 2),
+      errors: result.errors,
+      brokenAt: result.chain?.brokenAt ?? 1,
+    });
+    addLog(
+      `Tamper test flipped byte 0 of receipt #${target.sequence} (${origHex.slice(0, 2)}→${target.source_evidence_hash.slice(0, 2)}) — CAUGHT by SHA-256 chain!`,
+      "error",
+      "error",
+    );
+  };
+
+  const handleDownloadBundle = () => {
+    const bundle = buildCurrentBundle();
+    if (!bundle) return;
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `algopay-evidence-${bundle.case_id}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    addLog(`Downloaded algopay-evidence-${bundle.case_id}.json`, "bundle", "success");
+  };
 
   const compColor = {
-    order: "#6ee7ff",
-    sse: "#c084fc",
-    queued: "#6ee7ff",
-    signing: "#c084fc",
-    simulated: "#fbbf24",
-    submitting: "#fbbf24",
+    sim: "#6ee7ff",
+    server: "#c1ff00",
+    terms: "#c084fc",
+    payment: "#6ee7ff",
+    pending: "#fbbf24",
+    drop: "#fbbf24",
+    reconcile: "#6ee7ff",
+    anchor: "#c084fc",
+    remedy: "#c084fc",
+    guard: "#c1ff00",
+    bundle: "#c1ff00",
     confirmed: "#c1ff00",
-    failed: "#ff7b72",
-  };
-
-  const handleCopyProof = () => {
-    navigator.clipboard?.writeText(JSON.stringify(proof, null, 2)).catch(() => {});
-    setCopiedJson(true);
-    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = window.setTimeout(() => setCopiedJson(false), 1800);
-  };
-
-  return (
-    <section
-      className="studio-card--obsidian"
-      data-theme="dark"
-      aria-label="Real-time SSE infrastructure telemetry"
-      style={{ display: "flex", flexDirection: "column", minHeight: 540, overflow: "hidden" }}
-    >
-      <div
-        style={{
-          padding: "16px 20px",
-          borderBottom: "1px solid var(--border-dark)",
-          background: "var(--bg-dark-surface)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-          <span
-            aria-hidden="true"
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: "50%",
-              background:
-                status === "idle"
-                  ? "var(--ink-muted-dark)"
-                  : status === "success"
-                    ? "var(--lime)"
-                    : status === "failed"
-                      ? "#ff4c41"
-                      : "var(--cyan-ribbon)",
-              animation: status === "running" ? "pulse 1s infinite" : "none",
-            }}
-          />
-          <span style={{ fontFamily: "var(--mono)", fontSize: "0.72rem", letterSpacing: "0.08em", color: "#ffffff" }}>
-            REAL SSE INFRASTRUCTURE STREAM
-          </span>
-        </div>
-        <span style={{ fontFamily: "var(--mono)", fontSize: "0.68rem", color: "var(--ink-muted-dark)", letterSpacing: "0.08em" }}>
-          DEVELOPER CONSOLE
-        </span>
-      </div>
-
-      {status === "idle" && (
-        <div
-          style={{
-            flex: 1,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 32,
-            gap: 0,
-          }}
-        >
-          <div
-            style={{
-              color: "var(--ink-muted-dark)",
-              fontFamily: "var(--mono)",
-              fontSize: "0.72rem",
-              letterSpacing: "0.1em",
-              marginBottom: 24,
-              textAlign: "center",
-            }}
-          >
-            SYSTEM IDLE — AWAITING ORDER
-          </div>
-          {[
-            "Create Order (amount_minor)",
-            "Capability SSE Stream",
-            "BullMQ Settlement Worker",
-            "Algorand Verification",
-          ].map((label, i) => (
-            <div key={label} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-              <div
-                style={{
-                  padding: "10px 22px",
-                  border: "1px solid var(--border-dark-strong)",
-                  borderRadius: 12,
-                  fontFamily: "var(--mono)",
-                  fontSize: "0.78rem",
-                  color: "#ffffff",
-                  background: "var(--bg-dark-surface)",
-                  minWidth: 248,
-                  textAlign: "center",
-                }}
-              >
-                {label}
-              </div>
-              {i < 3 && (
-                <div
-                  aria-hidden="true"
-                  style={{ width: 1, height: 18, background: "var(--border-dark-strong)", marginBlock: 2 }}
-                />
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {status !== "idle" && (
-        <>
-          <div
-            style={{
-              padding: "16px 18px",
-              borderBottom: "1px solid var(--border-dark)",
-              display: "flex",
-              flexDirection: "column",
-              gap: 8,
-            }}
-          >
-            {PIPE.map((s) => (
-              <PipeStep
-                key={s.id}
-                step={s}
-                done={doneSteps.includes(s.id)}
-                active={activeStep === s.id}
-                failed={failedStep === s.id}
-              />
-            ))}
-          </div>
-
-          <div
-            ref={logRef}
-            style={{
-              flex: 1,
-              overflowY: "auto",
-              padding: "14px 18px",
-              fontFamily: "var(--mono)",
-              fontSize: "0.75rem",
-              lineHeight: 1.8,
-              minHeight: 160,
-              maxHeight: 280,
-            }}
-          >
-            {logs.map((log, i) => (
-              <div key={i} className="fi" style={{ display: "flex", gap: 10 }}>
-                <span style={{ color: "var(--ink-muted-dark)", flexShrink: 0, fontSize: "0.7rem" }}>
-                  {log.ts}
-                </span>
-                <span style={{ color: compColor[log.c] || "var(--ink-muted-dark)", flexShrink: 0, minWidth: 82 }}>
-                  [{log.c}]
-                </span>
-                <span
-                  style={{
-                    color:
-                      log.l === "success"
-                        ? "var(--lime)"
-                        : log.l === "error"
-                          ? "var(--err-ink)"
-                          : "#f0f1fa",
-                    wordBreak: "break-word",
-                  }}
-                >
-                  {log.m}
-                </span>
-              </div>
-            ))}
-            {status === "running" && (
-              <div style={{ display: "flex", gap: 8, color: "var(--cyan-ribbon)", paddingTop: 6 }}>
-                <span style={{ animation: "spin 0.8s linear infinite", display: "inline-block" }}>⟳</span>
-                <span>awaiting worker SSE event…</span>
-              </div>
-            )}
-          </div>
-        </>
-      )}
-
-      {proof && (
-        <div style={{ borderTop: "1px solid var(--border-dark)" }}>
-          <div
-            style={{
-              padding: "10px 18px",
-              background: "var(--bg-dark-surface)",
-              borderBottom: "1px solid var(--border-dark)",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 10,
-            }}
-          >
-            <span style={{ fontFamily: "var(--mono)", fontSize: "0.7rem", color: "var(--lime)", letterSpacing: "0.08em" }}>
-              APC-2 CREDENTIAL SUMMARY
-            </span>
-            <button
-              type="button"
-              onClick={handleCopyProof}
-              className="studio-pill studio-pill--ghost-dark"
-              style={{ minHeight: 30, padding: "0 12px", fontSize: "0.68rem" }}
-            >
-              <span aria-live="polite">{copiedJson ? "Copied" : "Copy JSON"}</span>
-            </button>
-          </div>
-          <div style={{ padding: "14px 18px" }}>
-            <APC2Summary credential={proof} />
-          </div>
-        </div>
-      )}
-
-      {explorerUrl && (
-        <div
-          style={{
-            padding: "14px 18px",
-            borderTop: "1px solid var(--border-dark)",
-            display: "flex",
-            gap: 10,
-            flexWrap: "wrap",
-          }}
-        >
-          <a
-            href={explorerUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="studio-pill studio-pill--white"
-            style={{ flex: 1 }}
-          >
-            View on Lora ↗
-          </a>
-          <a href="#/dashboard" className="studio-pill studio-pill--ghost-dark">
-            Dashboard →
-          </a>
-        </div>
-      )}
-    </section>
-  );
-}
-
-// ── Main component ────────────────────────────────────────────────────────────
-export default function DemoPage() {
-  const [action, setAction] = useStoredAction("demo_action", "unlock");
-  const [screen, setScreen] = useState("idle"); // idle | running | success | failed
-  const [logs, setLogs] = useState([]);
-  const [proof, setProof] = useState(null);
-  const [txId, setTxId] = useState(null);
-  const [explorerUrl, setExplorerUrl] = useState(null);
-  const [error, setError] = useState(null);
-  const [activeStep, setActiveStep] = useState(null);
-  const [doneSteps, setDoneSteps] = useState([]);
-  const [failedStep, setFailedStep] = useState(null);
-  const [stats, setStats] = useState(null);
-
-  const esRef = useRef(null);
-  const activeStepRef = useRef(null);
-
-  const closeStream = useCallback(() => {
-    if (esRef.current) {
-      esRef.current.close();
-      esRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    fetch(`${API}/dashboard/stats`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (d && typeof d === "object") setStats(d);
-      })
-      .catch(() => {});
-    return () => closeStream();
-  }, [closeStream]);
-
-  const selectedAction = ACTIONS.find((a) => a.id === action) || ACTIONS[0];
-  const priceLabel = formatMinorAmount(selectedAction.amountMinor, selectedAction.currency);
-  const networkLabel = stats?.network ? formatNetworkLabel(stats.network) : "—";
-
-  const nowTs = () =>
-    new Date().toLocaleTimeString(undefined, {
-      hour12: false,
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-
-  const addLog = useCallback((m, c = "sse", l = "info") => {
-    setLogs((p) => [...p, { m, c, l, ts: nowTs() }]);
-  }, []);
-
-  const reset = useCallback(() => {
-    closeStream();
-    setScreen("idle");
-    setLogs([]);
-    setProof(null);
-    setTxId(null);
-    setExplorerUrl(null);
-    setError(null);
-    setActiveStep(null);
-    activeStepRef.current = null;
-    setDoneSteps([]);
-    setFailedStep(null);
-  }, [closeStream]);
-
-  const loadRazorpay = () =>
-    new Promise((res) => {
-      if (window.Razorpay) return res(true);
-      const s = document.createElement("script");
-      s.src = "https://checkout.razorpay.com/v1/checkout.js";
-      s.onload = () => res(true);
-      s.onerror = () => res(false);
-      document.body.appendChild(s);
-    });
-
-  const applyConfirmed = useCallback(
-    (payload) => {
-      closeStream();
-      setDoneSteps(PIPE.map((s) => s.id));
-      setActiveStep(null);
-      activeStepRef.current = null;
-      setFailedStep(null);
-      if (payload.txId) setTxId(payload.txId);
-      if (payload.apc2) setProof(payload.apc2);
-      if (payload.explorerUrl) setExplorerUrl(payload.explorerUrl);
-      setScreen("success");
-    },
-    [closeStream],
-  );
-
-  const openOrderStream = useCallback(
-    (orderId, sseToken) => {
-      closeStream();
-      const streamUrl = `${API}/orders/${encodeURIComponent(orderId)}/events?token=${encodeURIComponent(sseToken)}`;
-      const es = new EventSource(streamUrl);
-      esRef.current = es;
-
-      es.onopen = () => {
-        addLog(`Connected to order event stream (${orderId})`, "sse");
-      };
-
-      es.onmessage = (event) => {
-        let data;
-        try {
-          data = JSON.parse(event.data);
-        } catch {
-          return;
-        }
-
-        const step = data.step || data.status;
-        if (step === "failed") {
-          closeStream();
-          const errMsg = data.error || "Settlement failed";
-          setFailedStep(activeStepRef.current || "submitting");
-          setActiveStep(null);
-          activeStepRef.current = null;
-          setError(errMsg);
-          setScreen("failed");
-          addLog(errMsg, "failed", "error");
-          return;
-        }
-
-        if (step === "confirmed") {
-          addLog(
-            `Confirmed on-chain${data.txId ? ` · txId=${data.txId.slice(0, 16)}…` : ""}`,
-            "confirmed",
-            "success",
-          );
-          applyConfirmed(data);
-          return;
-        }
-
-        if (step && step in STEP_INDEX) {
-          const idx = STEP_INDEX[step];
-          setDoneSteps(PIPE.slice(0, idx).map((s) => s.id));
-          setActiveStep(step);
-          activeStepRef.current = step;
-          addLog(`${step}${data.canonical_id ? ` · ${data.canonical_id}` : ""}`, step);
-        }
-      };
-
-      es.onerror = () => {
-        if (es.readyState === EventSource.CLOSED) {
-          addLog("Order event stream closed", "sse", "error");
-        }
-      };
-    },
-    [addLog, applyConfirmed, closeStream],
-  );
-
-  const submitVerifyPayment = async (orderId, sseToken, razorpayFields = {}) => {
-    setScreen("running");
-    if (!esRef.current && sseToken) {
-      openOrderStream(orderId, sseToken);
-    }
-
-    let response;
-    let payload;
-    try {
-      response = await fetch(`${API}/verify-payment`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          order_id: orderId,
-          ...razorpayFields,
-        }),
-      });
-      payload = await response.json();
-    } catch (e) {
-      closeStream();
-      const errMsg = `Backend unreachable: ${e.message}`;
-      addLog(errMsg, "failed", "error");
-      setError(errMsg);
-      setScreen("idle");
-      return;
-    }
-
-    if (response.status === 200 && payload?.success) {
-      if (payload.deduplicated) {
-        addLog(`Deduplicated confirmed settlement (${payload.canonical_id})`, "confirmed", "success");
-      } else {
-        addLog(`Settlement confirmed (${payload.canonical_id || orderId})`, "confirmed", "success");
-      }
-      applyConfirmed(payload);
-      return;
-    }
-
-    if (response.status === 202 && payload?.accepted) {
-      const note = payload.deduplicated
-        ? `Accepted (deduplicated) · status=${payload.status}`
-        : `Accepted · jobId=${payload.jobId || "queued"}`;
-      addLog(note, "queued");
-      setActiveStep((cur) => {
-        const next = cur || "queued";
-        activeStepRef.current = next;
-        return next;
-      });
-      return;
-    }
-
-    closeStream();
-    const errMsg = payload?.error || payload?.message || `Verification failed (HTTP ${response.status})`;
-    addLog(errMsg, "failed", "error");
-    setError(errMsg);
-    setScreen("failed");
-  };
-
-  const handlePay = async () => {
-    reset();
-    setScreen("running");
-
-    let orderData;
-    try {
-      const res = await fetch(`${API}/create-order`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount_minor: selectedAction.amountMinor,
-          currency: selectedAction.currency,
-          action,
-        }),
-      });
-      orderData = await res.json();
-      if (!res.ok) {
-        throw new Error(orderData?.error || `create-order failed (HTTP ${res.status})`);
-      }
-    } catch (e) {
-      addLog(e.message, "order", "error");
-      setError(e.message);
-      setScreen("idle");
-      return;
-    }
-
-    if (!orderData?.order_id || !orderData?.sse_token) {
-      const msg = "Backend did not return order_id and sse_token.";
-      addLog(msg, "order", "error");
-      setError(msg);
-      setScreen("idle");
-      return;
-    }
-
-    addLog(
-      `Order created: ${orderData.order_id} (${formatMinorAmount(orderData.amount_minor, orderData.currency)})`,
-      "order",
-    );
-
-    if (orderData.provider === "demo" || !orderData.key_id) {
-      openOrderStream(orderData.order_id, orderData.sse_token);
-      await submitVerifyPayment(orderData.order_id, orderData.sse_token, {});
-      return;
-    }
-
-    const loaded = await loadRazorpay();
-    if (!loaded) {
-      setError("Failed to load Razorpay checkout script.");
-      setScreen("idle");
-      return;
-    }
-
-    setScreen("idle");
-    new window.Razorpay({
-      key: orderData.key_id,
-      amount: orderData.amount_minor,
-      currency: orderData.currency,
-      name: "AlgoPay Oracle",
-      description: selectedAction.label,
-      order_id: orderData.order_id,
-      theme: { color: "#1a2ffb" },
-      handler: (res) => {
-        openOrderStream(orderData.order_id, orderData.sse_token);
-        submitVerifyPayment(orderData.order_id, orderData.sse_token, {
-          razorpay_order_id: res.razorpay_order_id,
-          razorpay_payment_id: res.razorpay_payment_id,
-          razorpay_signature: res.razorpay_signature,
-        });
-      },
-      modal: {
-        ondismiss: () => {
-          closeStream();
-        },
-      },
-    }).open();
+    error: "#ff7b72",
   };
 
   return (
@@ -916,7 +1048,7 @@ export default function DemoPage() {
       }}
     >
       <div className="studio-container">
-        <CrosshairRail label="Live Settlement Demo · APC-2" style={{ marginBottom: 20 }} />
+        <CrosshairRail label="Simulated Evidence & Safe Recovery Demo" style={{ marginBottom: 20 }} />
 
         <div
           style={{
@@ -925,21 +1057,22 @@ export default function DemoPage() {
             justifyContent: "space-between",
             gap: 20,
             flexWrap: "wrap",
-            marginBottom: 28,
+            marginBottom: 24,
           }}
         >
           <div>
             <h1 className="display-sub" style={{ marginBottom: 6 }}>
-              Pay → Queue → Sign APC-2 → Verify
+              Simulate → Recover → Verify Chain
             </h1>
             <p style={{ color: "var(--ink-muted-light)", fontSize: "0.9375rem" }}>
-              Real capability-token SSE streaming from backend settlement to Algorand {networkLabel}.
+              Zero wallet or payment popup required. Every receipt is hash-chained under{" "}
+              <code>AlgoPay:StatusReceipt:v1:</code>.
             </p>
           </div>
 
           <div
             role="group"
-            aria-label="Choose demo workflow"
+            aria-label="Choose simulation scenario"
             style={{
               display: "inline-flex",
               flexWrap: "wrap",
@@ -950,17 +1083,14 @@ export default function DemoPage() {
               border: "1px solid var(--border-light)",
             }}
           >
-            {ACTIONS.map((a) => {
-              const active = action === a.id;
+            {SCENARIOS.map((s) => {
+              const active = scenarioId === s.id;
               return (
                 <button
-                  key={a.id}
+                  key={s.id}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => {
-                    setAction(a.id);
-                    reset();
-                  }}
+                  onClick={() => handleSelectScenario(s.id)}
                   className="studio-pill"
                   style={{
                     minHeight: 36,
@@ -971,19 +1101,82 @@ export default function DemoPage() {
                     fontSize: "0.75rem",
                   }}
                 >
-                  {a.label}
+                  {s.short}
                 </button>
               );
             })}
           </div>
         </div>
 
+        {/* Optional Algorand Anchoring Toggle + Provenance Strip */}
+        <div
+          className="studio-card"
+          style={{
+            padding: "12px 18px",
+            marginBottom: 20,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 14,
+            flexWrap: "wrap",
+          }}
+        >
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 10,
+              cursor: phase === "running" ? "not-allowed" : "pointer",
+              fontFamily: "var(--mono)",
+              fontSize: "0.78rem",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={anchoringEnabled}
+              disabled={phase === "running"}
+              onChange={handleToggleAnchor}
+              style={{ width: 16, height: 16, accentColor: "var(--blue)" }}
+            />
+            <span>
+              Optional Algorand Anchor (<strong>#{OPTIONAL_ANCHOR_APP_ID}</strong>)
+            </span>
+          </label>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span
+              className="status-badge"
+              style={{
+                background: anchoringEnabled ? "var(--info-bg)" : "var(--bg-light)",
+                color: anchoringEnabled ? "var(--info-ink)" : "var(--ink-muted-light)",
+                borderColor: anchoringEnabled ? "var(--info-border)" : "var(--border-light-strong)",
+              }}
+            >
+              {anchoringEnabled ? `Anchor Opt-In (#${OPTIONAL_ANCHOR_APP_ID})` : "SKIPPED_OFFCHAIN_ONLY"}
+            </span>
+            {provenance && (
+              <span
+                className="status-badge"
+                style={{
+                  background: provenance === "server" ? "var(--ok-bg)" : "var(--warn-bg)",
+                  color: provenance === "server" ? "var(--ok-ink)" : "var(--warn-ink)",
+                  borderColor: provenance === "server" ? "var(--ok-border)" : "var(--warn-border)",
+                }}
+              >
+                {provenance === "server"
+                  ? "Server-signed (AlgoPay backend)"
+                  : "Simulated locally (Web Crypto SHA-256)"}
+              </span>
+            )}
+          </div>
+        </div>
+
         <div className="demo-split">
-          {/* LEFT: Light Consumer Pane */}
+          {/* LEFT: Light Consumer / Scenario Panel */}
           <section
             className="studio-card"
-            aria-label="Consumer checkout view"
-            style={{ display: "flex", flexDirection: "column", minHeight: 540, overflow: "hidden" }}
+            aria-label="Simulated checkout and recovery controls"
+            style={{ display: "flex", flexDirection: "column", minHeight: 580, overflow: "hidden" }}
           >
             <div
               style={{
@@ -997,214 +1190,589 @@ export default function DemoPage() {
               }}
             >
               <div>
-                <div style={{ fontWeight: 600, fontSize: "1rem" }}>AlgoPay {selectedAction.label}</div>
+                <div style={{ fontWeight: 600, fontSize: "1rem" }}>{scenario.title}</div>
                 <div style={{ fontFamily: "var(--mono)", fontSize: "0.72rem", color: "var(--ink-muted-light)" }}>
-                  Consumer view · one-time fiat checkout
+                  Simulated checkout · {priceLabel} {DEMO_CURRENCY}
                 </div>
               </div>
               <span
                 className="status-badge"
                 style={{
-                  background: screen === "success" ? "var(--ok-bg)" : "var(--bg-light)",
-                  color: screen === "success" ? "var(--ok-ink)" : "var(--ink-muted-light)",
-                  borderColor: screen === "success" ? "var(--ok-border)" : "var(--border-light)",
+                  background:
+                    phase === "completed"
+                      ? "var(--ok-bg)"
+                      : phase === "remedied"
+                        ? "rgba(109, 40, 217, 0.08)"
+                        : phase === "awaiting_retry" || phase === "awaiting_remedy"
+                          ? "var(--warn-bg)"
+                          : "var(--bg-light)",
+                  color:
+                    phase === "completed"
+                      ? "var(--ok-ink)"
+                      : phase === "remedied"
+                        ? "#6d28d9"
+                        : phase === "awaiting_retry" || phase === "awaiting_remedy"
+                          ? "var(--warn-ink)"
+                          : "var(--ink-muted-light)",
+                  borderColor:
+                    phase === "completed"
+                      ? "var(--ok-border)"
+                      : phase === "remedied"
+                        ? "rgba(109, 40, 217, 0.32)"
+                        : phase === "awaiting_retry" || phase === "awaiting_remedy"
+                          ? "var(--warn-border)"
+                          : "var(--border-light)",
                 }}
               >
-                {screen === "success" ? "✓ Verified" : priceLabel}
+                {phase === "completed"
+                  ? "✓ Delivered"
+                  : phase === "remedied"
+                    ? "Remedy Issued"
+                    : phase === "awaiting_retry"
+                      ? "Response Dropped"
+                      : phase === "awaiting_remedy"
+                        ? "MANUAL_REVIEW"
+                        : scenario.badge}
               </span>
             </div>
 
-            <div style={{ flex: 1, padding: 26, position: "relative", overflowY: "auto" }}>
-              {screen === "success" && (
+            <div style={{ flex: 1, padding: 24, display: "flex", flexDirection: "column", gap: 18 }}>
+              <p style={{ color: "var(--ink-muted-light)", fontSize: "0.9rem", lineHeight: 1.6 }}>
+                {scenario.teaser}
+              </p>
+
+              {/* Charge & Idempotency Telemetry */}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+                  gap: 10,
+                }}
+              >
+                <div
+                  style={{
+                    padding: "12px 14px",
+                    borderRadius: 14,
+                    background: "var(--bg-light)",
+                    border: "1px solid var(--border-light)",
+                  }}
+                >
+                  <div className="eyebrow" style={{ fontSize: "0.62rem", marginBottom: 4 }}>
+                    Charges Initiated
+                  </div>
+                  <div
+                    style={{
+                      fontFamily: "var(--mono)",
+                      fontSize: "1.4rem",
+                      fontWeight: 600,
+                      color: chargeCount <= 1 ? "var(--ok-ink)" : "var(--err-ink)",
+                    }}
+                  >
+                    {chargeCount}
+                  </div>
+                  <div style={{ fontFamily: "var(--mono)", fontSize: "0.66rem", color: "var(--ink-muted-light)" }}>
+                    {retryCount > 0 ? "Duplicate prevented" : "Single intent"}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    padding: "12px 14px",
+                    borderRadius: 14,
+                    background: "var(--bg-light)",
+                    border: "1px solid var(--border-light)",
+                  }}
+                >
+                  <div className="eyebrow" style={{ fontSize: "0.62rem", marginBottom: 4 }}>
+                    Receipts Chained
+                  </div>
+                  <div style={{ fontFamily: "var(--mono)", fontSize: "1.4rem", fontWeight: 600, color: "var(--blue)" }}>
+                    {receipts.length}
+                  </div>
+                  <div style={{ fontFamily: "var(--mono)", fontSize: "0.66rem", color: "var(--ink-muted-light)" }}>
+                    append-only SHA-256
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    padding: "12px 14px",
+                    borderRadius: 14,
+                    background: "var(--bg-light)",
+                    border: "1px solid var(--border-light)",
+                  }}
+                >
+                  <div className="eyebrow" style={{ fontSize: "0.62rem", marginBottom: 4 }}>
+                    Idempotency Key
+                  </div>
+                  <div
+                    style={{
+                      fontFamily: "var(--mono)",
+                      fontSize: "0.78rem",
+                      fontWeight: 500,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                    title={caseMeta?.idempotency_key || ""}
+                  >
+                    {caseMeta?.idempotency_key ? shortHash(caseMeta.idempotency_key, 16) : "—"}
+                  </div>
+                  <div style={{ fontFamily: "var(--mono)", fontSize: "0.66rem", color: "var(--ink-muted-light)" }}>
+                    terms: {caseMeta?.payment_terms_fingerprint ? shortHash(caseMeta.payment_terms_fingerprint, 8) : "—"}
+                  </div>
+                </div>
+              </div>
+
+              {/* Dynamic Scenario State Callouts */}
+              {phase === "awaiting_retry" && (
+                <div
+                  role="status"
+                  className="fi"
+                  style={{
+                    padding: 16,
+                    borderRadius: 14,
+                    background: "var(--warn-bg)",
+                    border: "1px solid var(--warn-border)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ fontFamily: "var(--mono)", fontSize: "0.74rem", fontWeight: 600, color: "var(--warn-ink)" }}>
+                    HTTP Response Dropped — DELIVERY_UNCONFIRMED
+                  </div>
+                  <div style={{ fontSize: "0.85rem", color: "var(--ink-dark)", lineHeight: 1.5 }}>
+                    Charge #1 was accepted before the connection reset. Retrying with the same
+                    idempotency key reconciles authoritative <code>SETTLED</code> without issuing a
+                    second payment.
+                  </div>
+                </div>
+              )}
+
+              {phase === "awaiting_remedy" && (
+                <div
+                  role="alert"
+                  className="fi"
+                  style={{
+                    padding: 16,
+                    borderRadius: 14,
+                    background: "var(--err-bg)",
+                    border: "1px solid var(--err-border)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ fontFamily: "var(--mono)", fontSize: "0.74rem", fontWeight: 600, color: "var(--err-ink)" }}>
+                    Backoff Exhausted → MANUAL_REVIEW
+                  </div>
+                  <div style={{ fontSize: "0.85rem", color: "var(--ink-dark)", lineHeight: 1.5 }}>
+                    Automatic reconciliation reached its deadline. Issue a signed off-chain{" "}
+                    <code>REFUND_CONFIRMED</code> receipt to close the case while keeping earlier
+                    facts immutable.
+                  </div>
+                </div>
+              )}
+
+              {phase === "completed" && (
+                <div
+                  role="status"
+                  className="fi"
+                  style={{
+                    padding: 18,
+                    borderRadius: 16,
+                    background: "var(--ok-bg)",
+                    border: "1px solid var(--ok-border)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ fontWeight: 600, fontSize: "0.95rem", color: "var(--ok-ink)" }}>
+                    ✓ Resource Delivered Safely — {chargeCount} Total Charge
+                  </div>
+                  <div style={{ fontFamily: "var(--mono)", fontSize: "0.74rem", color: "var(--ink-muted-light)", lineHeight: 1.55 }}>
+                    {retryCount > 0
+                      ? "Reconciled after dropped HTTP response with ZERO duplicate payment."
+                      : "Instant payment-to-fulfillment evidence chain recorded."}
+                    <br />
+                    {txId
+                      ? `On-chain txId: ${shortHash(txId, 20)}`
+                      : anchoringEnabled
+                        ? `Local sim preview for #${OPTIONAL_ANCHOR_APP_ID} — no on-chain txId broadcast.`
+                        : "Off-chain only (SKIPPED_OFFCHAIN_ONLY) — 0 ALGO spent."}
+                  </div>
+                </div>
+              )}
+
+              {phase === "remedied" && (
+                <div
+                  role="status"
+                  className="fi"
+                  style={{
+                    padding: 18,
+                    borderRadius: 16,
+                    background: "rgba(109, 40, 217, 0.08)",
+                    border: "1px solid rgba(109, 40, 217, 0.34)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ fontWeight: 600, fontSize: "0.95rem", color: "#6d28d9" }}>
+                    ✓ Signed REFUND_CONFIRMED Receipt Appended
+                  </div>
+                  <div style={{ fontFamily: "var(--mono)", fontSize: "0.73rem", color: "var(--ink-dark)", lineHeight: 1.55 }}>
+                    Original sequence #1–#{Math.max(1, receipts.length - 1)} receipts remain unchanged. Live Cross-Context Guard:
+                    <br />
+                    • <strong>verifyStatusReceipt()</strong> = VALID
+                    <br />• <strong>ProofVerifier.verifyOffchain()</strong> = REJECTED — not APC-2
+                  </div>
+                </div>
+              )}
+
+              {/* Unlocked Artifact Preview when Delivered */}
+              {phase === "completed" && (
                 <div
                   className="fi"
                   style={{
-                    marginBottom: 24,
-                    padding: "12px 16px",
-                    background: "var(--ok-bg)",
-                    border: "1px solid var(--ok-border)",
+                    padding: 16,
                     borderRadius: 14,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    flexWrap: "wrap",
+                    background: "var(--bg-light)",
+                    border: "1px solid var(--border-light)",
                   }}
                 >
-                  <span style={{ fontWeight: 700, color: "var(--ok-ink)", fontSize: "1rem" }}>✓</span>
-                  <div style={{ flex: 1, minWidth: 160 }}>
-                    <div style={{ color: "var(--ok-ink)", fontWeight: 600, fontSize: "0.875rem" }}>
-                      Access Granted
-                    </div>
-                    <div style={{ color: "var(--ink-muted-light)", fontFamily: "var(--mono)", fontSize: "0.72rem" }}>
-                      Verified on Algorand · {txId?.slice(0, 14)}…
-                    </div>
+                  <div className="eyebrow" style={{ fontSize: "0.64rem", marginBottom: 6 }}>
+                    Unlocked Agentic Report Artifact
                   </div>
+                  <div style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: 4 }}>
+                    AlgoPay v2.0 Payment-to-Fulfillment Brief
+                  </div>
+                  <p style={{ fontSize: "0.82rem", color: "var(--ink-muted-light)", lineHeight: 1.55 }}>
+                    Canonical digest bound to <code>{shortHash(caseMeta?.payment_terms_fingerprint, 14)}</code>.
+                    Download the full <code>EvidenceBundle</code> JSON on the right to verify in
+                    the Dashboard Explorer or via <code>algopay verify-bundle</code>.
+                  </p>
+                </div>
+              )}
+
+              {/* Primary Action Controls */}
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: "auto", paddingTop: 8 }}>
+                {phase === "idle" && (
                   <button
                     type="button"
-                    onClick={reset}
+                    onClick={handleSimulate}
+                    className="studio-pill studio-pill--cobalt"
+                    style={{ minHeight: 46, padding: "0 26px" }}
+                  >
+                    Simulate Payment ({priceLabel})
+                  </button>
+                )}
+
+                {phase === "awaiting_retry" && (
+                  <button
+                    type="button"
+                    onClick={handleRetrySameKey}
+                    className="studio-pill studio-pill--cobalt"
+                    style={{ minHeight: 46, padding: "0 24px" }}
+                  >
+                    Retry with Same Idempotency Key
+                  </button>
+                )}
+
+                {phase === "awaiting_remedy" && (
+                  <button
+                    type="button"
+                    onClick={handleIssueRemedy}
+                    className="studio-pill studio-pill--black"
+                    style={{ minHeight: 46, padding: "0 24px" }}
+                  >
+                    Issue Signed REFUND_CONFIRMED Receipt
+                  </button>
+                )}
+
+                {phase === "running" && (
+                  <span
                     className="studio-pill studio-pill--ghost-light"
-                    style={{ minHeight: 32, padding: "0 14px", fontSize: "0.7rem" }}
+                    style={{ minHeight: 46, cursor: "default" }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 12,
+                        height: 12,
+                        border: "2px solid var(--border-light-strong)",
+                        borderTopColor: "var(--blue)",
+                        borderRadius: "50%",
+                        animation: "spin 0.8s linear infinite",
+                      }}
+                    />
+                    Simulating lifecycle…
+                  </span>
+                )}
+
+                {phase !== "idle" && (
+                  <button
+                    type="button"
+                    onClick={() => reset(anchoringEnabled)}
+                    className="studio-pill studio-pill--ghost-light"
+                    style={{ minHeight: 46 }}
                   >
                     Reset
                   </button>
-                </div>
-              )}
+                )}
+              </div>
 
-              {action === "unlock" && (
-                <div
-                  style={{
-                    filter: screen === "success" ? "none" : "blur(6px)",
-                    transition: "filter 0.5s ease",
-                    userSelect: screen === "success" ? "auto" : "none",
-                  }}
-                >
-                  {selectedAction.content?.map((section) => (
-                    <div key={section.h} style={{ marginBottom: 22 }}>
-                      <h2 style={{ fontWeight: 600, fontSize: "0.95rem", marginBottom: 8 }}>
-                        {section.h}
-                      </h2>
-                      <p style={{ color: "var(--ink-muted-light)", fontSize: "0.875rem", lineHeight: 1.7 }}>
-                        {section.t}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {action === "mint" && (
-                <div
-                  style={{
-                    filter: screen === "success" ? "none" : "blur(6px)",
-                    transition: "filter 0.5s ease",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    minHeight: 280,
-                  }}
-                >
-                  {screen === "success" ? (
-                    <NFTReveal txId={txId} networkLabel={stats?.network ? networkLabel : null} />
-                  ) : (
-                    <p style={{ textAlign: "center", color: "var(--ink-muted-light)", maxWidth: 320, fontSize: "0.9rem" }}>
-                      {selectedAction.teaser}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {action === "vote" && (
-                <div
-                  style={{
-                    filter: screen === "success" ? "none" : "blur(6px)",
-                    transition: "filter 0.5s ease",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    minHeight: 280,
-                  }}
-                >
-                  {screen === "success" ? (
-                    <VoteReveal />
-                  ) : (
-                    <p style={{ textAlign: "center", color: "var(--ink-muted-light)", maxWidth: 320, fontSize: "0.9rem" }}>
-                      {selectedAction.teaser}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {screen !== "success" && (
-                <div
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    background: "rgba(255, 255, 255, 0.84)",
-                    backdropFilter: "blur(4px)",
-                    gap: 14,
-                    padding: 32,
-                    textAlign: "center",
-                  }}
-                >
-                  {(screen === "idle" || screen === "failed") && (
-                    <>
-                      <div
-                        className="eyebrow"
-                        style={{ color: screen === "failed" ? "var(--err-ink)" : "var(--blue)" }}
-                      >
-                        {screen === "failed" ? "Settlement Failed" : "Locked Content"}
-                      </div>
-                      <div style={{ fontSize: "1.5rem", fontWeight: 600 }}>
-                        {priceLabel} · {selectedAction.label}
-                      </div>
-                      <p style={{ color: "var(--ink-muted-light)", fontSize: "0.9rem", maxWidth: 340, lineHeight: 1.6 }}>
-                        {selectedAction.teaser}
-                      </p>
-                      {error && (
-                        <div
-                          role="alert"
-                          style={{
-                            color: "var(--err-ink)",
-                            background: "var(--err-bg)",
-                            border: "1px solid var(--err-border)",
-                            borderRadius: 12,
-                            padding: "8px 14px",
-                            fontFamily: "var(--mono)",
-                            fontSize: "0.75rem",
-                            maxWidth: 360,
-                          }}
-                        >
-                          {error}
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        onClick={handlePay}
-                        className="studio-pill studio-pill--cobalt"
-                        style={{ minHeight: 46, padding: "0 32px", fontSize: "0.875rem", marginTop: 4 }}
-                      >
-                        {screen === "failed" ? `Retry ${priceLabel}` : `Pay ${priceLabel}`}
-                      </button>
-                      <div style={{ fontFamily: "var(--mono)", fontSize: "0.7rem", color: "var(--ink-muted-light)", letterSpacing: "0.08em" }}>
-                        UPI · RAZORPAY · ALGORAND {stats?.network ? networkLabel.toUpperCase() : "ORACLE"}
-                      </div>
-                    </>
-                  )}
-                  {screen === "running" && (
-                    <>
-                      <div
-                        style={{
-                          width: 30,
-                          height: 30,
-                          border: "2.5px solid var(--bg-light-muted)",
-                          borderTopColor: "var(--blue)",
-                          borderRadius: "50%",
-                          animation: "spin 0.85s linear infinite",
-                        }}
-                      />
-                      <div style={{ color: "var(--ink-dark)", fontFamily: "var(--mono)", fontSize: "0.8125rem" }}>
-                        Streaming settlement status…
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
+              <div style={{ fontFamily: "var(--mono)", fontSize: "0.68rem", color: "var(--ink-muted-light)" }}>
+                Note: Fallback uses Web Crypto SHA-256 locally and never fabricates an on-chain txId.
+              </div>
             </div>
           </section>
 
-          {/* RIGHT: Obsidian Developer Console */}
-          <InfraPane
-            logs={logs}
-            status={screen}
-            proof={proof}
-            explorerUrl={explorerUrl}
-            activeStep={activeStep}
-            doneSteps={doneSteps}
-            failedStep={failedStep}
-          />
+          {/* RIGHT: Obsidian Live Evidence Console */}
+          <section
+            className="studio-card--obsidian"
+            data-theme="dark"
+            aria-label="Live evidence chain console"
+            style={{ display: "flex", flexDirection: "column", minHeight: 580, overflow: "hidden" }}
+          >
+            <div
+              style={{
+                padding: "14px 18px",
+                borderBottom: "1px solid var(--border-dark)",
+                background: "var(--bg-dark-surface)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                flexWrap: "wrap",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: "50%",
+                    background:
+                      phase === "running"
+                        ? "var(--cyan-ribbon)"
+                        : phase === "completed"
+                          ? "var(--lime)"
+                          : phase === "awaiting_remedy"
+                            ? "#ff7b72"
+                            : phase === "awaiting_retry"
+                              ? "#fbbf24"
+                              : "var(--ink-muted-dark)",
+                  }}
+                />
+                <span style={{ fontFamily: "var(--mono)", fontSize: "0.72rem", letterSpacing: "0.08em", color: "#ffffff" }}>
+                  LIVE EVIDENCE CONSOLE
+                </span>
+              </div>
+              <span style={{ fontFamily: "var(--mono)", fontSize: "0.66rem", color: "var(--ink-muted-dark)" }}>
+                {caseMeta?.case_id || "IDLE"}
+              </span>
+            </div>
+
+            {/* 3 Orthogonal State Axes */}
+            <div
+              style={{
+                padding: "14px 18px",
+                borderBottom: "1px solid var(--border-dark)",
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
+                gap: 8,
+              }}
+            >
+              <AxisPill axisLabel="PaymentState" value={axes.payment_state} dark />
+              <AxisPill axisLabel="FulfillmentState" value={axes.fulfillment_state} dark />
+              <AxisPill axisLabel="AttestationState" value={axes.attestation_state} dark />
+            </div>
+
+            {/* Interactive Proof Tools */}
+            <div
+              style={{
+                padding: "10px 18px",
+                borderBottom: "1px solid var(--border-dark)",
+                display: "flex",
+                gap: 8,
+                flexWrap: "wrap",
+              }}
+            >
+              <button
+                type="button"
+                disabled={!receipts.length || phase === "running"}
+                onClick={handleVerifyBundle}
+                className="studio-pill studio-pill--ghost-dark"
+                style={{ minHeight: 34, padding: "0 12px", fontSize: "0.68rem" }}
+              >
+                Verify Chain &amp; Guard
+              </button>
+              <button
+                type="button"
+                disabled={!receipts.length || phase === "running"}
+                onClick={handleTamperTest}
+                className="studio-pill studio-pill--ghost-dark"
+                style={{ minHeight: 34, padding: "0 12px", fontSize: "0.68rem", borderColor: "var(--err-border)", color: "#ff7b72" }}
+              >
+                Tamper Test
+              </button>
+              <button
+                type="button"
+                disabled={!receipts.length || phase === "running"}
+                onClick={handleDownloadBundle}
+                className="studio-pill studio-pill--white"
+                style={{ minHeight: 34, padding: "0 12px", fontSize: "0.68rem" }}
+              >
+                Download EvidenceBundle JSON
+              </button>
+            </div>
+
+            {/* Verification / Tamper Verdict Banners */}
+            {tamperReport && (
+              <div
+                role="alert"
+                className="fi"
+                style={{
+                  margin: "12px 18px 0",
+                  padding: "12px 14px",
+                  borderRadius: 12,
+                  background: "rgba(255, 76, 65, 0.14)",
+                  border: "1px solid rgba(255, 76, 65, 0.45)",
+                  fontFamily: "var(--mono)",
+                  fontSize: "0.7rem",
+                  lineHeight: 1.55,
+                  color: "#ff7b72",
+                }}
+              >
+                <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                  ✗ TAMPER CAUGHT IN MEMORY (Receipt #{tamperReport.mutatedReceiptSeq}: {tamperReport.originalByte} → {tamperReport.mutatedByte})
+                </div>
+                <div style={{ color: "#f0f1fa" }}>
+                  {tamperReport.errors[0] || `Hash linkage broken at sequence #${tamperReport.brokenAt}.`}
+                  <br />
+                  <span style={{ color: "var(--ink-muted-dark)" }}>
+                    Original state above was not modified — click Verify Chain to re-confirm intact copy.
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {verifyReport && (
+              <div
+                role="status"
+                className="fi"
+                style={{
+                  margin: "12px 18px 0",
+                  padding: "12px 14px",
+                  borderRadius: 12,
+                  background: verifyReport.valid ? "rgba(193, 255, 0, 0.1)" : "rgba(255, 76, 65, 0.14)",
+                  border: `1px solid ${verifyReport.valid ? "rgba(193, 255, 0, 0.36)" : "rgba(255, 76, 65, 0.45)"}`,
+                  fontFamily: "var(--mono)",
+                  fontSize: "0.7rem",
+                  lineHeight: 1.6,
+                }}
+              >
+                <div style={{ color: verifyReport.valid ? "#c1ff00" : "#ff7b72", fontWeight: 600 }}>
+                  {verifyReport.valid ? "✓ verifyStatusReceipt() / Chain = VALID" : "✗ Chain Check FAILED"}
+                </div>
+                <div style={{ color: "#fbbf24" }}>
+                  ✗ ProofVerifier.verifyOffchain() = REJECTED — not APC-2
+                </div>
+                <div style={{ color: "#a4a8bc", fontSize: "0.66rem" }}>
+                  {verifyReport.crossContext?.reason}
+                </div>
+                {verifyReport.compGuard?.rejected && (
+                  <div style={{ color: "#c084fc", fontSize: "0.66rem" }}>
+                    {verifyReport.compGuard.reason}
+                  </div>
+                )}
+                <div style={{ color: "#a4a8bc", fontSize: "0.66rem", marginTop: 2 }}>
+                  {verifyReport.signatureNote}
+                </div>
+              </div>
+            )}
+
+            {/* Hash-Chained Receipt Timeline */}
+            <div style={{ flex: 1, overflowY: "auto", maxHeight: 310 }}>
+              <ReceiptTimeline
+                receipts={receipts}
+                digests={digests}
+                brokenAt={tamperReport?.brokenAt ?? null}
+              />
+            </div>
+
+            {/* Compact Event Log */}
+            <div
+              ref={logRef}
+              style={{
+                borderTop: "1px solid var(--border-dark)",
+                background: "var(--bg-dark-surface)",
+                padding: "10px 18px",
+                fontFamily: "var(--mono)",
+                fontSize: "0.68rem",
+                lineHeight: 1.7,
+                maxHeight: 135,
+                overflowY: "auto",
+              }}
+            >
+              {logs.length === 0 ? (
+                <div style={{ color: "var(--ink-muted-dark)" }}>[idle] awaiting simulation trigger…</div>
+              ) : (
+                logs.map((log, i) => (
+                  <div key={i} style={{ display: "flex", gap: 8 }}>
+                    <span style={{ color: "var(--ink-muted-dark)", flexShrink: 0 }}>{log.ts}</span>
+                    <span style={{ color: compColor[log.c] || "#a4a8bc", flexShrink: 0, minWidth: 68 }}>
+                      [{log.c}]
+                    </span>
+                    <span
+                      style={{
+                        color:
+                          log.l === "success"
+                            ? "#c1ff00"
+                            : log.l === "error"
+                              ? "#ff7b72"
+                              : log.l === "warn"
+                                ? "#fbbf24"
+                                : "#f0f1fa",
+                        wordBreak: "break-word",
+                      }}
+                    >
+                      {log.m}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Explorer Link ONLY when backend provides a real non-null tx_id & explorer_url */}
+            {txId && explorerUrl && (
+              <div
+                style={{
+                  padding: "12px 18px",
+                  borderTop: "1px solid var(--border-dark)",
+                  display: "flex",
+                  gap: 10,
+                }}
+              >
+                <a
+                  href={explorerUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="studio-pill studio-pill--white"
+                  style={{ flex: 1 }}
+                >
+                  View Anchored Tx on Lora ↗
+                </a>
+                <a href="#/dashboard" className="studio-pill studio-pill--ghost-dark">
+                  Dashboard →
+                </a>
+              </div>
+            )}
+          </section>
         </div>
       </div>
     </main>

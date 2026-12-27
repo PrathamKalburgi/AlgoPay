@@ -121,6 +121,30 @@ describe("cases, x402 recovery, demo simulate & cursor SSE replay", () => {
     const listRes = await request(app).get("/cases");
     expect(listRes.status).toBe(200);
     expect(listRes.body.cases[0].case_id).toBe(caseId);
+
+    // Repeating POST /demo/simulate with the same idempotency_key replays idempotently
+    const simReplay = await request(app).post("/demo/simulate").send({
+      scenario: "dropped_response",
+      anchoring_enabled: false,
+      idempotency_key: idemKey,
+    });
+    expect(simReplay.status).toBe(200);
+    expect(simReplay.body.replayed).toBe(true);
+    expect(simReplay.body.duplicate_charge).toBe(false);
+    expect(simReplay.body.case.case_id).toBe(caseId);
+    expect(simReplay.body.evidence_bundle.status_receipts).toHaveLength(
+      evRes.body.status_receipts.length,
+    );
+
+    // Mutated terms under same idempotency_key returns 409 TERMS_MISMATCH
+    const simMismatch = await request(app).post("/demo/simulate").send({
+      scenario: "dropped_response",
+      anchoring_enabled: false,
+      amount_minor: 9999,
+      idempotency_key: idemKey,
+    });
+    expect(simMismatch.status).toBe(409);
+    expect(simMismatch.body.code).toBe("TERMS_MISMATCH");
   });
 
   it("Flow A with optional anchoring queues attest-settlement without faking a tx_id", async () => {

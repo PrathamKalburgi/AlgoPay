@@ -2,10 +2,12 @@ import crypto from "node:crypto";
 import express, { type Request, type Response, type Router } from "express";
 import { z } from "zod";
 import {
+  ProofVerifier,
   bytesToBase64,
   canonicalJsonHash,
   computePaymentTermsFingerprint,
   verifyStatusReceipt,
+  type NetworkKind,
   type OracleSigner,
   type VerifyOffchainResult,
 } from "@algopayoracle/oracle-sdk";
@@ -84,22 +86,31 @@ async function resolveExistingCaseByHeaders(
   caseRepo: CaseRepo,
   idempotencyKey: string | null,
   caseIdHeader: string | null,
-): Promise<PaymentCaseRecord | null> {
+): Promise<{ record: PaymentCaseRecord | null; keyMismatch?: { expected: string; actual: string } }> {
   if (caseIdHeader) {
     const byId = await caseRepo.getCaseById(caseIdHeader);
-    if (byId) return byId;
+    if (byId) {
+      if (idempotencyKey && byId.idempotency_key !== idempotencyKey) {
+        return {
+          record: null,
+          keyMismatch: { expected: byId.idempotency_key, actual: idempotencyKey },
+        };
+      }
+      return { record: byId };
+    }
   }
   if (idempotencyKey) {
     const byKey = await caseRepo.getCaseByIdempotencyKey(idempotencyKey);
-    if (byKey) return byKey;
+    if (byKey) return { record: byKey };
   }
-  return null;
+  return { record: null };
 }
 
 export function createX402DemoRouter(deps: X402DemoRouterDeps): Router {
   const router = express.Router();
   const oraclePubKeyB64 = bytesToBase64(deps.receiptSigner.publicKey);
   const reconcileDeadlineMs = deps.reconcileDeadlineMs ?? 60_000;
+  const fallbackVerifier = new ProofVerifier({ network: deps.network as NetworkKind });
 
   // ── Paid x402 resource route (idempotency + terms binding + safe recovery) ──
   // Guarantees: NEVER issues a second 402 challenge for an existing idempotency key!
@@ -138,7 +149,16 @@ export function createX402DemoRouter(deps: X402DemoRouterDeps): Router {
         : null);
     const caseIdHeader = headerStr(req, "x-algopay-case-id");
 
-    const existing = await resolveExistingCaseByHeaders(deps.caseRepo, idempotencyKey, caseIdHeader);
+    const resolved = await resolveExistingCaseByHeaders(deps.caseRepo, idempotencyKey, caseIdHeader);
+    if (resolved.keyMismatch) {
+      res.status(409).json({
+        error: "Idempotency-Key does not match X-AlgoPay-Case-Id",
+        code: "IDEMPOTENCY_KEY_MISMATCH",
+        duplicate_charge: false,
+      });
+      return;
+    }
+    const existing = resolved.record;
     if (existing) {
       // Never issue a second 402 for an existing idempotency key!
       if (existing.payment_terms_fingerprint !== termsFingerprint) {
@@ -174,6 +194,11 @@ export function createX402DemoRouter(deps: X402DemoRouterDeps): Router {
         const artifact = existing.delivered_artifact_json ??
           buildArtifact(slug, existing.case_id, existing.payment_terms_fingerprint);
         const deliveryDigest = canonicalJsonHash(artifact);
+        const shouldQueueAnchor =
+          existing.anchoring_enabled &&
+          (existing.attestation_state === "NOT_REQUESTED" ||
+            existing.attestation_state === "SKIPPED_OFFCHAIN_ONLY" ||
+            existing.attestation_state === "FAILED");
         const appended = await deps.caseRepo.appendEventAndReceipt(
           {
             case_id: existing.case_id,
@@ -181,13 +206,14 @@ export function createX402DemoRouter(deps: X402DemoRouterDeps): Router {
             source: "x402-middleware",
             source_event_id: `retry:${existing.case_id}:${existing.last_sequence + 1}`,
             fulfillment_state: "DELIVERED",
+            attestation_state: shouldQueueAnchor ? "QUEUED" : existing.attestation_state,
             delivered_artifact_json: artifact,
             payload: {
               recovered_from_retry: true,
               duplicate_charge: false,
               delivery_digest: deliveryDigest,
             },
-            outbox_jobs: existing.anchoring_enabled
+            outbox_jobs: shouldQueueAnchor
               ? [
                   {
                     topic: "attest-settlement",
@@ -299,7 +325,7 @@ export function createX402DemoRouter(deps: X402DemoRouterDeps): Router {
             : dropResponse
               ? "DELIVERY_UNCONFIRMED"
               : "IN_PROGRESS",
-          attestation_state: anchoringEnabled ? "QUEUED" : "SKIPPED_OFFCHAIN_ONLY",
+          attestation_state: anchoringEnabled ? "NOT_REQUESTED" : "SKIPPED_OFFCHAIN_ONLY",
           anchoring_enabled: anchoringEnabled,
           reconcile_deadline_at: new Date(Date.now() + reconcileDeadlineMs),
           event_type: isPending
@@ -374,6 +400,7 @@ export function createX402DemoRouter(deps: X402DemoRouterDeps): Router {
           source: "x402-middleware",
           source_event_id: `x402:${paymentId}:2`,
           fulfillment_state: "DELIVERED",
+          attestation_state: anchoringEnabled ? "QUEUED" : "SKIPPED_OFFCHAIN_ONLY",
           delivered_artifact_json: artifact,
           payload: {
             delivery_digest: deliveryDigest,
@@ -455,36 +482,76 @@ export function createX402DemoRouter(deps: X402DemoRouterDeps): Router {
     });
 
     const baseAttestation = anchoring_enabled ? "NOT_REQUESTED" : "SKIPPED_OFFCHAIN_ONLY";
-    const created = await deps.caseRepo.createCaseWithReceipt(
-      {
-        idempotency_key: idempotencyKey,
-        canonical_id: canonicalId,
-        provider: "demo",
-        payment_id: paymentId,
-        payment_terms_fingerprint: termsFingerprint,
-        merchant_metadata_hash: merchantMetadataHash,
-        amount_minor,
-        currency,
-        action: `demo:${resource_slug}`,
-        payment_state: "PREPARED",
-        fulfillment_state: "NOT_STARTED",
-        attestation_state: baseAttestation,
-        anchoring_enabled,
-        reconcile_deadline_at: new Date(Date.now() + reconcileDeadlineMs),
-        event_type: "CASE_PREPARED",
-        source: "demo-simulator",
-        source_event_id: `${paymentId}:prepared`,
-        payload: {
-          simulated: true,
-          scenario,
+    let created;
+    try {
+      created = await deps.caseRepo.createCaseWithReceipt(
+        {
+          idempotency_key: idempotencyKey,
+          canonical_id: canonicalId,
+          provider: "demo",
+          payment_id: paymentId,
+          payment_terms_fingerprint: termsFingerprint,
+          merchant_metadata_hash: merchantMetadataHash,
           amount_minor,
           currency,
-          resource_slug,
+          action: `demo:${resource_slug}`,
+          payment_state: "PREPARED",
+          fulfillment_state: "NOT_STARTED",
+          attestation_state: baseAttestation,
           anchoring_enabled,
+          reconcile_deadline_at: new Date(Date.now() + reconcileDeadlineMs),
+          event_type: "CASE_PREPARED",
+          source: "demo-simulator",
+          source_event_id: `${paymentId}:prepared`,
+          payload: {
+            simulated: true,
+            scenario,
+            amount_minor,
+            currency,
+            resource_slug,
+            anchoring_enabled,
+          },
         },
-      },
-      deps.receiptSigner,
-    );
+        deps.receiptSigner,
+      );
+    } catch (err) {
+      if (err instanceof TermsMismatchError) {
+        res.status(409).json({
+          error: err.message,
+          code: "TERMS_MISMATCH",
+          duplicate_charge: false,
+        });
+        return;
+      }
+      throw err;
+    }
+
+    if (!created.created) {
+      const existingCase = created.caseRecord;
+      const [existingReceipts, existingEvents] = await Promise.all([
+        deps.caseRepo.getReceipts(existingCase.case_id),
+        deps.caseRepo.getEventsAfterSequence(existingCase.case_id, 0),
+      ]);
+      const existingBundle = buildEvidenceBundle(
+        existingCase,
+        existingReceipts,
+        existingEvents,
+        oraclePubKeyB64,
+        deps.network,
+        deps.appId,
+        deps.explorerBase,
+      );
+      res.status(200).json({
+        signed_mode: "server_signed",
+        replayed: true,
+        duplicate_charge: false,
+        scenario,
+        charge_count: 1,
+        case: serializeCaseSummary(existingCase, deps.explorerBase),
+        evidence_bundle: existingBundle,
+      });
+      return;
+    }
 
     let currentCase = created.caseRecord;
     const caseId = currentCase.case_id;
@@ -703,8 +770,11 @@ export function createX402DemoRouter(deps: X402DemoRouterDeps): Router {
       currentCase.fulfillment_state !== "DELIVERED" &&
       currentCase.fulfillment_state !== "REMEDIED"
     ) {
+      const retrySlug = currentCase.action.startsWith("demo:")
+        ? currentCase.action.slice(5)
+        : "market-report";
       const artifact = currentCase.delivered_artifact_json ??
-        buildArtifact("market-report", caseId, currentCase.payment_terms_fingerprint);
+        buildArtifact(retrySlug, caseId, currentCase.payment_terms_fingerprint);
       const delivered = await deps.caseRepo.appendEventAndReceipt(
         {
           case_id: caseId,
@@ -813,7 +883,10 @@ export function createX402DemoRouter(deps: X402DemoRouterDeps): Router {
     });
     const crossContextCheck = deps.verifyOffchain
       ? deps.verifyOffchain(appended.receipt)
-      : { valid: false, reason: "status receipt is not an APC-2 payment credential" };
+      : fallbackVerifier.verifyOffchain(appended.receipt, {
+          expectedOraclePublicKey: deps.receiptSigner.publicKey,
+          expectedKeyId: deps.receiptSigner.keyId,
+        });
 
     const [receipts, events] = await Promise.all([
       deps.caseRepo.getReceipts(caseId),
