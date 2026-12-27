@@ -42,13 +42,13 @@
 
 ### Oracle Dashboard (`/#/dashboard`)
 
-![Oracle Dashboard](docs/images/developer-dashboard.png)
+![Oracle Dashboard](docs/images/dashboard-v2.png)
 
 > Real-time settlement ledger, contract flags (`Paused: NO · Immutable: NO`), active registry count, and provider filters.
 
 ### Verification Explorer
 
-![Verification Explorer](docs/images/verification-explorer.png)
+![Verification Explorer](docs/images/verification-explorer-v2.png)
 
 > Verify 52-char Algorand transaction IDs exclusively against ARC-28 `PaymentVerifiedV2` logs (never `txn.note`), or verify APC-2 / legacy APC-1 JSON offline in the browser.
 
@@ -76,7 +76,7 @@ AlgoPay Oracle v1.1 proved fiat-to-Algorand attestation with Ed25519 (`APC-1`). 
 
 ## Architecture Flow
 
-![Architecture](docs/images/architecture.png)
+![Architecture](docs/images/architecture-v2.png)
 
 ```
 Payment Provider Webhook / Checkout
