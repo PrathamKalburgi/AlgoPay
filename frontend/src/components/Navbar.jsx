@@ -81,7 +81,7 @@ export default function Navbar({ page, network, headerTheme = "light" }) {
   };
 
   const isDark = headerTheme === "dark";
-  const networkText = network ? formatNetworkLabel(network).toUpperCase() : "CONNECTING";
+  const networkText = network ? formatNetworkLabel(network).toUpperCase() : "OFF-CHAIN";
 
   const navItems = [
     { label: "Home", href: "#/", active: page === "landing" },
@@ -186,7 +186,7 @@ export default function Navbar({ page, network, headerTheme = "light" }) {
                   marginBottom: 8,
                 }}
               >
-                TypeScript SDK v2.0
+                Evidence &amp; Oracle SDK v2.0
               </div>
               <button
                 type="button"
@@ -251,10 +251,10 @@ export default function Navbar({ page, network, headerTheme = "light" }) {
                     marginBottom: 4,
                   }}
                 >
-                  Post-Quantum Standard
+                  Post-Quantum &amp; Receipt Spec
                 </div>
                 <div style={{ fontSize: "1.125rem", fontWeight: 500, letterSpacing: "-0.01em" }}>
-                  APC-2 SPEC
+                  RECEIPTS · APC-2
                 </div>
               </div>
               <span aria-hidden="true" style={{ fontSize: "1.35rem" }}>

@@ -368,6 +368,13 @@ export default function WalletGovernancePanel({ stats }) {
         : 0n
       : null;
 
+  const parsedSchemeMask = Number(polSchemeMask);
+  const policyMaskHasBlsBit =
+    polSchemeMask.trim() !== "" &&
+    Number.isInteger(parsedSchemeMask) &&
+    parsedSchemeMask >= 0 &&
+    (parsedSchemeMask & 0x04) !== 0;
+
   const canConnectSign = Boolean(isReady && activeAddress && transactionSigner && !working);
   const canSign = Boolean(canConnectSign && effectiveAppId);
 
@@ -738,7 +745,7 @@ export default function WalletGovernancePanel({ stats }) {
             >
               <option value={1}>1 — Ed25519 Legacy (32 B · 0.0385 ALGO MBR)</option>
               <option value={2}>2 — Falcon-1024 PQ (1793 B · 0.743 ALGO MBR)</option>
-              <option value={3}>3 — BLS12-381 Quorum G2 (96 B · 0.0641 ALGO MBR)</option>
+              <option value={3}>3 — BLS12-381 Quorum G2 (Deferred · excluded from active masks · 96 B)</option>
               <option value={4}>4 — Hybrid Ed25519+Falcon (1825 B · 0.756 ALGO MBR)</option>
             </select>
           </div>
@@ -883,12 +890,34 @@ export default function WalletGovernancePanel({ stats }) {
           <div>
             <FieldLabel htmlFor="pol-mask">Scheme Mask (Uint8)</FieldLabel>
             <input id="pol-mask" value={polSchemeMask} onChange={(e) => setPolSchemeMask(e.target.value)} className="studio-input" />
+            <div style={{ fontFamily: "var(--mono)", fontSize: "0.68rem", color: "var(--ink-muted-light)", marginTop: 6, lineHeight: 1.45 }}>
+              Default 10 (0x02 | 0x08: Falcon-1024 + Hybrid). BLS12-381 bit (0x04) is deferred and excluded from active policy masks.
+            </div>
           </div>
           <div>
             <FieldLabel htmlFor="pol-hyb">Hybrid Threshold</FieldLabel>
             <input id="pol-hyb" value={polHybridThreshold} onChange={(e) => setPolHybridThreshold(e.target.value)} className="studio-input" />
           </div>
         </div>
+
+        {policyMaskHasBlsBit && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: 14,
+              padding: "10px 14px",
+              borderRadius: 12,
+              background: "var(--warn-bg)",
+              border: "1px solid var(--warn-border)",
+              color: "var(--warn-ink)",
+              fontFamily: "var(--mono)",
+              fontSize: "0.75rem",
+              lineHeight: 1.5,
+            }}
+          >
+            ⚠ Mask {parsedSchemeMask} sets deferred BLS12-381 bit (0x04). BLS is excluded from active v2.0 policy masks — recommended mask is 10 (0x02 Falcon-1024 | 0x08 Hybrid).
+          </div>
+        )}
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
           <label

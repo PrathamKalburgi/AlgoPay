@@ -2,6 +2,15 @@ import { useState, useEffect, useRef } from "react";
 import CrosshairRail from "../components/CrosshairRail";
 import WalletGovernancePanel from "../components/WalletGovernancePanel";
 import { formatMinorAmount, formatNetworkLabel, schemeBadge } from "../lib/format";
+import {
+  OPTIONAL_ANCHOR_APP_ID,
+  axisStateTone,
+  checkCompensatingGuard,
+  checkCrossContextApc2Rejection,
+  isCompensatingAction,
+  verifyEvidenceBundleClient,
+  verifyReceiptChainClient,
+} from "../lib/evidence";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
@@ -79,6 +88,9 @@ const TABS = [
 // ─────────────────────────────────────────────────────────────────────────────
 function TxnsTab({ stats }) {
   const [txns, setTxns] = useState([]);
+  const [cases, setCases] = useState([]);
+  const [casesLoading, setCasesLoading] = useState(true);
+  const [selectedCase, setSelectedCase] = useState(null);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState({ provider: "", search: "" });
   const [selected, setSelected] = useState(null);
@@ -87,6 +99,7 @@ function TxnsTab({ stats }) {
 
   const loadTxns = () => {
     setLoading(true);
+    setCasesLoading(true);
     fetch(`${API}/dashboard/transactions?limit=50`)
       .then((r) => r.json())
       .then((d) => {
@@ -94,6 +107,16 @@ function TxnsTab({ stats }) {
         setLoading(false);
       })
       .catch(() => setLoading(false));
+    fetch(`${API}/cases`)
+      .then((r) => (r.ok ? r.json() : { cases: [] }))
+      .then((d) => {
+        setCases(Array.isArray(d?.cases) ? d.cases : Array.isArray(d) ? d : []);
+        setCasesLoading(false);
+      })
+      .catch(() => {
+        setCases([]);
+        setCasesLoading(false);
+      });
   };
 
   useEffect(() => {
@@ -108,6 +131,20 @@ function TxnsTab({ stats }) {
       })
       .catch(() => {
         if (!cancelled) setLoading(false);
+      });
+    fetch(`${API}/cases`)
+      .then((r) => (r.ok ? r.json() : { cases: [] }))
+      .then((d) => {
+        if (!cancelled) {
+          setCases(Array.isArray(d?.cases) ? d.cases : Array.isArray(d) ? d : []);
+          setCasesLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCases([]);
+          setCasesLoading(false);
+        }
       });
     return () => {
       cancelled = true;
@@ -140,24 +177,160 @@ function TxnsTab({ stats }) {
         }}
       >
         <StatCard
-          label="Total Verified"
+          label="Anchored Verified"
           value={stats?.total_verified ?? "—"}
           accent="var(--ok-ink)"
-          sub={stats?.network ? `on Algorand ${networkLabel}` : "on-chain count"}
+          sub={stats?.network ? `optional ${networkLabel}` : "off-chain default"}
         />
-        <StatCard label="Loaded Rows" value={txns.length} sub="from settlements ledger" />
+        <StatCard
+          label="Recovery Cases"
+          value={casesLoading ? "—" : cases.length}
+          sub="3-axis state projections"
+        />
         <StatCard
           label="Active Oracles"
           value={stats?.active_oracle_count ?? stats?.oracle_count ?? "—"}
-          sub="active registry keys"
+          sub="Falcon + Hybrid registry"
         />
         <StatCard
-          label="Contract"
-          value={stats?.app_id ? `#${stats.app_id}` : "—"}
+          label="Optional Anchor App"
+          value={stats?.app_id ? `#${stats.app_id}` : `#${OPTIONAL_ANCHOR_APP_ID}`}
           accent="var(--blue)"
-          sub={networkLabel}
+          sub="AlgoPayOracleV2 (opt-in)"
         />
       </div>
+
+      {/* 3-Axis Recovery Cases Table (graceful empty state when /cases unavailable) */}
+      <section aria-label="Payment-to-fulfillment recovery cases">
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 12,
+            marginBottom: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          <div className="eyebrow">Recovery Cases · 3-Axis Projections</div>
+          <a href="#/demo" className="link-underline" style={{ fontFamily: "var(--mono)", fontSize: "0.75rem", color: "var(--blue)" }}>
+            Simulate case in Demo →
+          </a>
+        </div>
+        <div
+          tabIndex={0}
+          role="region"
+          aria-labelledby="cases-table-caption"
+          className="table-wrapper"
+        >
+          <table className="studio-table">
+            <caption id="cases-table-caption" className="visually-hidden">
+              Payment-to-fulfillment recovery cases with orthogonal PaymentState, FulfillmentState, and AttestationState
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Case ID</th>
+                <th scope="col">PaymentState</th>
+                <th scope="col">FulfillmentState</th>
+                <th scope="col">AttestationState</th>
+                <th scope="col">Receipts</th>
+                <th scope="col">Idempotency Key</th>
+                <th scope="col">Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              {casesLoading && (
+                <tr>
+                  <td colSpan={7} style={{ padding: 24, textAlign: "center" }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 10, fontFamily: "var(--mono)", fontSize: "0.8rem", color: "var(--ink-muted-light)" }}>
+                      <Spinner /> Loading recovery cases…
+                    </span>
+                  </td>
+                </tr>
+              )}
+              {!casesLoading && cases.length === 0 && (
+                <tr>
+                  <td colSpan={7} style={{ padding: 24, textAlign: "center", fontFamily: "var(--mono)", fontSize: "0.78rem", color: "var(--ink-muted-light)" }}>
+                    No recovery cases reported by backend yet — run Flow A or Flow B in the Live Demo to generate an EvidenceBundle JSON.
+                  </td>
+                </tr>
+              )}
+              {!casesLoading &&
+                cases.map((c, idx) => {
+                  const id = c.case_id || `case_${idx}`;
+                  const payTone = axisStateTone(c.payment_state, false);
+                  const fulTone = axisStateTone(c.fulfillment_state, false);
+                  const attTone = axisStateTone(c.attestation_state, false);
+                  const isSelected = selectedCase?.case_id === c.case_id;
+                  const toggle = () => setSelectedCase(isSelected ? null : c);
+                  const ts = c.updated_at || c.created_at;
+                  return (
+                    <tr key={id} data-selected={isSelected ? "true" : "false"} onClick={toggle}>
+                      <th scope="row" title={id}>
+                        <button
+                          type="button"
+                          className="row-select-btn"
+                          aria-expanded={isSelected}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggle();
+                          }}
+                        >
+                          {id}
+                        </button>
+                      </th>
+                      <td data-label="PaymentState">
+                        <Badge color={payTone.color} bg={payTone.bg} border={payTone.border}>
+                          {c.payment_state || "—"}
+                        </Badge>
+                      </td>
+                      <td data-label="FulfillmentState">
+                        <Badge color={fulTone.color} bg={fulTone.bg} border={fulTone.border}>
+                          {c.fulfillment_state || "—"}
+                        </Badge>
+                      </td>
+                      <td data-label="AttestationState">
+                        <Badge color={attTone.color} bg={attTone.bg} border={attTone.border}>
+                          {c.attestation_state || "SKIPPED_OFFCHAIN_ONLY"}
+                        </Badge>
+                      </td>
+                      <td data-label="Receipts" style={{ fontFamily: "var(--mono)" }}>
+                        {c.last_sequence ?? c.receipt_count ?? "—"}
+                      </td>
+                      <td data-label="Idempotency Key" style={{ fontFamily: "var(--mono)", fontSize: "0.72rem" }}>
+                        {c.idempotency_key ? `${String(c.idempotency_key).slice(0, 14)}…` : "—"}
+                      </td>
+                      <td data-label="Updated" style={{ fontFamily: "var(--mono)", fontSize: "0.72rem", color: "var(--ink-muted-light)", whiteSpace: "nowrap" }}>
+                        {ts ? new Date(ts).toLocaleTimeString(undefined, { hour12: false }) : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
+        </div>
+        {selectedCase && (
+          <div className="studio-card" style={{ marginTop: 10, padding: 18, fontFamily: "var(--mono)", fontSize: "0.74rem" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+              <span className="eyebrow" style={{ color: "var(--blue)" }}>Case Projection · {selectedCase.case_id}</span>
+              <button
+                type="button"
+                onClick={() => setSelectedCase(null)}
+                className="studio-pill studio-pill--ghost-light"
+                style={{ minHeight: 28, padding: "0 10px", fontSize: "0.7rem" }}
+              >
+                Close ×
+              </button>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
+              <div>canonical_id: <strong>{selectedCase.canonical_id || "—"}</strong></div>
+              <div>terms_fp: <strong>{selectedCase.payment_terms_fingerprint ? `${String(selectedCase.payment_terms_fingerprint).slice(0, 16)}…` : "—"}</strong></div>
+              <div>tx_id: <strong>{selectedCase.tx_id || "off-chain only"}</strong></div>
+              <div>amount: <strong>{formatMinorAmount(selectedCase.amount_minor, selectedCase.currency)}</strong></div>
+            </div>
+          </div>
+        )}
+      </section>
 
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <input
@@ -427,7 +600,7 @@ function TxnsTab({ stats }) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  TAB 2 — Verification Explorer (GET /verify-proof/:txId + POST /dashboard/verify-offchain)
+//  TAB 2 — Verification Explorer (TXID + APC-2 JSON + EvidenceBundle JSON)
 // ─────────────────────────────────────────────────────────────────────────────
 function ExplorerTab({ stats }) {
   const [inputVal, setInputVal] = useState("");
@@ -445,23 +618,68 @@ function ExplorerTab({ stats }) {
     setError("");
     try {
       if (input.startsWith("{")) {
-        let credential;
+        let parsed;
         try {
-          credential = JSON.parse(input);
+          parsed = JSON.parse(input);
         } catch {
-          setError("Invalid JSON — check the pasted APC-2 credential block.");
+          setError("Invalid JSON — paste an APC-2 credential, EvidenceBundle, or StatusReceipt.");
           setLoading(false);
           return;
         }
+
+        // Branch A: EvidenceBundle JSON verified client-side via Web Crypto SHA-256
+        if (parsed && (Array.isArray(parsed.status_receipts) || parsed.bundle_version === 1)) {
+          const check = await verifyEvidenceBundleClient(parsed);
+          setResult({
+            mode: "evidence_bundle",
+            valid: check.valid,
+            reason: check.valid ? undefined : check.errors.join(" · "),
+            bundle: parsed,
+            check,
+          });
+          setLoading(false);
+          return;
+        }
+
+        // Branch B: Standalone SettlementStatusReceipt -> chain check + cross-context APC-2 rejection
+        if (parsed && parsed.receipt_version !== undefined) {
+          const chain = await verifyReceiptChainClient([parsed]);
+          const crossContext = checkCrossContextApc2Rejection(parsed);
+          const compGuard = checkCompensatingGuard(parsed.event_type);
+          setResult({
+            mode: "status_receipt",
+            valid: chain.valid,
+            reason: chain.valid ? undefined : chain.errors.join(" · "),
+            receipt: parsed,
+            chain,
+            crossContext,
+            compGuard,
+          });
+          setLoading(false);
+          return;
+        }
+
+        // Branch C: APC-2 credential -> server verify-offchain (+ local compensating guard note)
+        if (isCompensatingAction(parsed?.action)) {
+          setResult({
+            mode: "apc2",
+            valid: false,
+            reason: `Compensating action "${parsed.action}" rejected by default; pass { allowCompensating: true } explicitly.`,
+            credential: parsed,
+          });
+          setLoading(false);
+          return;
+        }
+
         const data = await fetch(`${API}/dashboard/verify-offchain`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ credential, proof: credential }),
+          body: JSON.stringify({ credential: parsed, proof: parsed }),
         }).then((r) => r.json());
-        setResult(data);
+        setResult({ ...data, mode: "apc2" });
       } else {
         const data = await fetch(`${API}/verify-proof/${encodeURIComponent(input)}`).then((r) => r.json());
-        setResult(data);
+        setResult({ ...data, mode: "txid" });
       }
     } catch (e) {
       setError(e.message);
@@ -475,18 +693,18 @@ function ExplorerTab({ stats }) {
   const resolvedTxId = result?.txId || (!isJsonInput ? inputVal.trim() : "");
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 900 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 920 }}>
       <section className="studio-card" style={{ padding: 24 }}>
         <div className="eyebrow" style={{ marginBottom: 14 }}>
-          Enter TxID or Paste APC-2 JSON Credential
+          Verify TxID, APC-2 JSON, or EvidenceBundle JSON
         </div>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}>
           <textarea
-            aria-label="Algorand transaction ID or APC-2 JSON credential"
+            aria-label="Algorand transaction ID, APC-2 JSON credential, or EvidenceBundle JSON"
             value={inputVal}
             onChange={(e) => setInputVal(e.target.value)}
-            placeholder={"TXID (52-char Algorand transaction ID)\n\n— or —\n\nPaste an APC-2 JSON credential here to verify offline"}
-            rows={4}
+            placeholder={"TXID (52-char Algorand transaction ID)\n\n— or —\n\nPaste an APC-2 JSON credential or EvidenceBundle JSON (downloaded from Live Demo)\n\nEvidenceBundle hash chains are verified locally via Web Crypto SHA-256."}
+            rows={5}
             className="studio-input"
             style={{ flex: 1, minWidth: 260, resize: "vertical", lineHeight: 1.6, background: "var(--bg-light)" }}
           />
@@ -497,8 +715,12 @@ function ExplorerTab({ stats }) {
             className="studio-pill studio-pill--cobalt"
             style={{ minHeight: 44 }}
           >
-            {loading ? "Verifying…" : "Verify Proof"}
+            {loading ? "Verifying…" : "Verify"}
           </button>
+        </div>
+        <div style={{ marginTop: 10, fontFamily: "var(--mono)", fontSize: "0.72rem", color: "var(--ink-muted-light)" }}>
+          Tip: download <code>algopay-evidence-&lt;caseId&gt;.json</code> from{" "}
+          <a href="#/demo" style={{ color: "var(--blue)" }}>Live Demo</a> and paste it here to verify receipt chain linkage, <code>payment_terms_fingerprint</code>, and compensating-action guards offline.
         </div>
         {error && (
           <div role="alert" style={{ marginTop: 12, color: "var(--err-ink)", fontFamily: "var(--mono)", fontSize: "0.78rem" }}>
@@ -507,7 +729,105 @@ function ExplorerTab({ stats }) {
         )}
       </section>
 
-      {result && (
+      {result && result.mode === "evidence_bundle" && (
+        <section className="studio-card" style={{ overflow: "hidden" }}>
+          <div
+            style={{
+              padding: "16px 22px",
+              background: result.valid ? "var(--ok-bg)" : "var(--err-bg)",
+              borderBottom: "1px solid var(--border-light)",
+              display: "flex",
+              alignItems: "center",
+              gap: 14,
+            }}
+          >
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: "50%",
+                background: result.valid ? "var(--ok-ink)" : "var(--err-ink)",
+                color: "#ffffff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontWeight: 700,
+                flexShrink: 0,
+              }}
+            >
+              {result.valid ? "✓" : "✗"}
+            </div>
+            <div>
+              <div style={{ fontWeight: 600, fontSize: "0.95rem", color: result.valid ? "var(--ok-ink)" : "var(--err-ink)" }}>
+                {result.valid
+                  ? `EvidenceBundle Chain Valid — ${result.check.chain?.count ?? 0} Hash-Chained Receipts`
+                  : "EvidenceBundle Verification Failed"}
+              </div>
+              <div style={{ color: "var(--ink-muted-light)", fontFamily: "var(--mono)", fontSize: "0.73rem", marginTop: 2 }}>
+                {result.valid ? result.check.signatureNote : result.reason}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ padding: 22, display: "flex", flexDirection: "column", gap: 16 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
+              {["payment_state", "fulfillment_state", "attestation_state"].map((axis) => {
+                const val = result.bundle?.projection?.[axis] || "—";
+                const tone = axisStateTone(val, false);
+                return (
+                  <div key={axis} style={{ padding: "10px 12px", borderRadius: 12, background: tone.bg, border: `1px solid ${tone.border}` }}>
+                    <div className="eyebrow" style={{ fontSize: "0.62rem", marginBottom: 4 }}>{axis}</div>
+                    <div style={{ fontFamily: "var(--mono)", fontSize: "0.76rem", fontWeight: 600, color: tone.color }}>{val}</div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div style={{ fontFamily: "var(--mono)", fontSize: "0.74rem", display: "grid", gap: 6 }}>
+              <div>case_id: <strong>{result.bundle?.case_id || "—"}</strong></div>
+              <div>payment_terms_fingerprint: <strong>{result.bundle?.payment_terms_fingerprint ? `${String(result.bundle.payment_terms_fingerprint).slice(0, 28)}…` : "—"}</strong></div>
+              <div>on-chain tx_id: <strong>{result.bundle?.tx_id || "none (off-chain only)"}</strong></div>
+              <div style={{ color: "var(--warn-ink)" }}>
+                Cross-context check: ProofVerifier.verifyOffchain(statusReceipt) = <strong>REJECTED — not APC-2</strong>
+              </div>
+            </div>
+
+            {result.check?.warnings?.length > 0 && (
+              <div style={{ padding: "10px 14px", borderRadius: 12, background: "var(--warn-bg)", border: "1px solid var(--warn-border)", color: "var(--warn-ink)", fontFamily: "var(--mono)", fontSize: "0.74rem" }}>
+                {result.check.warnings.map((w, i) => (
+                  <div key={i}>⚠ {w}</div>
+                ))}
+              </div>
+            )}
+
+            {result.check?.errors?.length > 0 && (
+              <div role="alert" style={{ padding: "10px 14px", borderRadius: 12, background: "var(--err-bg)", border: "1px solid var(--err-border)", color: "var(--err-ink)", fontFamily: "var(--mono)", fontSize: "0.74rem" }}>
+                {result.check.errors.map((err, i) => (
+                  <div key={i}>✗ {err}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {result && result.mode === "status_receipt" && (
+        <section className="studio-card" style={{ padding: 22, display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ fontWeight: 600, fontSize: "0.95rem", color: result.valid ? "var(--ok-ink)" : "var(--err-ink)" }}>
+            {result.valid ? "✓ StatusReceipt Structure & Digest Valid" : `✗ StatusReceipt Invalid: ${result.reason}`}
+          </div>
+          <div style={{ fontFamily: "var(--mono)", fontSize: "0.75rem", color: "var(--warn-ink)" }}>
+            Cross-context check: <strong>ProofVerifier.verifyOffchain() = REJECTED — not APC-2</strong> ({result.crossContext?.reason})
+          </div>
+          {result.compGuard?.rejected && (
+            <div style={{ fontFamily: "var(--mono)", fontSize: "0.75rem", color: "#6d28d9" }}>
+              {result.compGuard.reason}
+            </div>
+          )}
+        </section>
+      )}
+
+      {result && (result.mode === "apc2" || result.mode === "txid") && (
         <section className="studio-card" style={{ overflow: "hidden" }}>
           <div
             style={{
@@ -941,7 +1261,37 @@ function LogsTab() {
 //  TAB 4 — SDK Setup (v2.0 / APC-2)
 // ─────────────────────────────────────────────────────────────────────────────
 const SDK_SNIPPETS = {
-  node: `// npm install @algopayoracle/oracle-sdk
+  evidence: `// Off-chain-first StatusReceipt v1 & EvidenceBundle (zero wallet / ALGO required)
+import {
+  AlgoPayClient,
+  computePaymentTermsFingerprint,
+  verifyEvidenceBundle,
+  isCompensatingAction,
+} from "@algopayoracle/oracle-sdk";
+
+const client = new AlgoPayClient({ signer, anchoringEnabled: false });
+
+const termsFp = computePaymentTermsFingerprint({
+  method: "POST",
+  path: "/x402/report",
+  amount_minor: 10050,
+  currency: "INR",
+});
+
+const receipt = await client.signStatusReceipt({
+  receipt_id: "rcpt_01", case_id: "case_01", canonical_id: "demo:case_01",
+  sequence: 1, event_type: "SETTLEMENT_PENDING",
+  payment_state: "SETTLEMENT_PENDING", fulfillment_state: "DELIVERY_UNCONFIRMED",
+  attestation_state: "SKIPPED_OFFCHAIN_ONLY",
+  observed_at: Math.floor(Date.now() / 1000), source: "reconciler",
+  source_event_id: "ev_01", payment_terms_fingerprint: termsFp,
+  merchant_metadata_hash, source_evidence_hash, previous_receipt_hash: "0".repeat(64),
+});
+
+const verified = verifyEvidenceBundle(bundle, { expectedOraclePublicKey });
+console.log(verified.valid, isCompensatingAction("refund:manual"));`,
+
+  node: `// Optional Algorand TestNet anchoring (AlgoPayOracleV2 #782200127)
 import {
   AlgoPayClient,
   FalconOracleSigner,
@@ -950,9 +1300,10 @@ import {
 const signer = FalconOracleSigner.fromSecretKey(secretKeyBytes);
 const client = new AlgoPayClient({
   signer,
+  anchoringEnabled: true,
   feePayer: { addr: feePayerAddr, transactionSigner: feePayerSigner },
   network:  process.env.ALGO_NETWORK || "testnet",
-  appId:    Number(process.env.ALGO_APP_ID),
+  appId:    Number(process.env.ALGO_APP_ID || 782200127),
 });
 
 const result = await client.verifyAndCommit({
@@ -978,25 +1329,27 @@ app.post("/webhook/razorpay", async (req, res) => {
   const event = adapter.parseWebhook(req.rawBody, req.headers["x-razorpay-signature"]);
   if (!event) return res.status(401).end();
 
-  // Deduplicate in Postgres (ON CONFLICT canonical_id) & enqueue BullMQ job
+  // Persist PaymentState + outbox row atomically (FOR UPDATE SKIP LOCKED)
   await enqueueSettlement(event);
   res.status(200).json({ ok: true });
 });`,
 
   verify: `// Browser-safe subpath: zero Node built-ins, zero algosdk overhead
 import {
-  buildApc2Digest,
+  buildStatusReceiptDigest,
+  verifyReceiptChain,
   validateAPC2Structure,
+  isCompensatingAction,
 } from "@algopayoracle/oracle-sdk/verify";
 
+// Status receipts & compensating actions NEVER verify as terminal APC-2 proofs
+if (isCompensatingAction(action)) throw new Error("Compensating action rejected");
 const check = validateAPC2Structure(credential);
-if (!check.valid) {
-  throw new Error(check.errors.join(", "));
-}`,
+if (!check.valid) throw new Error(check.errors.join(", "));`,
 };
 
 function SDKTab() {
-  const [lang, setLang] = useState("node");
+  const [lang, setLang] = useState("evidence");
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef(null);
 
@@ -1059,8 +1412,9 @@ function SDKTab() {
         >
           <div style={{ display: "flex", overflowX: "auto" }}>
             {[
-              ["node", "Falcon-1024"],
-              ["razorpay", "Webhook + BullMQ"],
+              ["evidence", "Off-Chain Evidence"],
+              ["node", "Anchor #782200127"],
+              ["razorpay", "Webhook + Outbox"],
               ["verify", "Browser /verify"],
             ].map(([k, l]) => (
               <button
@@ -1112,10 +1466,11 @@ function SDKTab() {
           Production Env Vars (Backend)
         </div>
         {[
-          ["REDIS_URL", "production", "BullMQ queue & Algorand order-event Pub/Sub"],
-          ["DATABASE_URL", "production", "Postgres settlements & orders ledger"],
-          ["ALGO_APP_ID", "required", "Deployed AlgoPayOracleV2 contract App ID"],
-          ["FEE_PAYER_MNEMONIC", "required", "Decoupled Ed25519 hot fee-payer wallet"],
+          ["ALGOPAY_ANCHOR_ENABLED", "optional", "Default false (off-chain-first). Set true for opt-in #782200127 anchoring"],
+          ["DATABASE_URL", "production", "Postgres payment_cases, status_receipts & outbox_jobs ledger"],
+          ["REDIS_URL", "production", "BullMQ reconciliation/attestation queues & SSE wake-up pings"],
+          ["ALGO_APP_ID", "optional", "Required only when ALGOPAY_ANCHOR_ENABLED=true (TestNet: 782200127)"],
+          ["FEE_PAYER_MNEMONIC", "optional", "Required only when ALGOPAY_ANCHOR_ENABLED=true"],
           ["SSE_TOKEN_SECRET", "required", "HMAC secret for scoped /orders/:id/events tokens"],
           ["ALLOWED_ORIGINS", "production", "CORS origin allowlist"],
           ["ADMIN_PORT", "optional", "Isolated operational adminApp port (default: 5001)"],
@@ -1241,7 +1596,7 @@ export default function DashboardPage() {
               Oracle Dashboard
             </h1>
             <p style={{ color: "var(--ink-muted-light)", fontSize: "0.9375rem" }}>
-              Inspect settlements, verify APC-2 proofs, manage registry keys, and stream isolated admin logs.
+              Inspect 3-axis recovery cases, verify APC-2 or EvidenceBundle proofs, manage registry keys, and stream isolated admin logs.
             </p>
           </div>
 
