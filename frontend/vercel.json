@@ -1,4 +1,7 @@
 {
+  "installCommand": "cd .. && npm install --include=dev",
+  "buildCommand": "cd .. && npm run build --workspace=@algopayoracle/oracle-sdk && npm run build --workspace=frontend",
+  "outputDirectory": "dist",
   "rewrites": [
     {
       "source": "/(.*)",
