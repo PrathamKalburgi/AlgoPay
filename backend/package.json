@@ -1,26 +1,42 @@
 {
   "name": "algopay-oracle-backend",
-  "version": "1.1",
-  "description": "AlgoPay Oracle backend server",
-  "main": "index.js",
+  "version": "2.0.0",
+  "type": "module",
+  "description": "AlgoPay Oracle v2 modular backend server and settlement worker",
+  "main": "./dist/server.js",
   "scripts": {
-    "start": "node index.js",
-    "dev": "DEMO_MODE=true node index.js",
-    "dev:local": "DEMO_MODE=true ALGO_NETWORK=localnet node index.js",
-    "test": "jest"
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "start": "node dist/server.js",
+    "start:worker": "node dist/worker.js",
+    "dev": "node dist/server.js",
+    "test": "vitest run"
   },
   "dependencies": {
     "@algopayoracle/oracle-sdk": "*",
+    "algosdk": "^3.9.0",
+    "bullmq": "^5.41.0",
     "cors": "^2.8.5",
-    "dotenv": "^16.0.0",
-    "express": "^4.18.0",
-    "express-rate-limit": "^7.0.0"
-  },
-  "engines": {
-    "node": ">=18.0.0"
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "ioredis": "^5.6.0",
+    "pg": "^8.14.0",
+    "pino": "^9.6.0",
+    "prom-client": "^15.1.3",
+    "zod": "^3.24.2"
   },
   "devDependencies": {
-    "jest": "^30.4.2",
-    "supertest": "^7.2.2"
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.11.11",
+    "@types/supertest": "^6.0.2",
+    "supertest": "^7.2.2",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=20.0.0"
   }
 }
