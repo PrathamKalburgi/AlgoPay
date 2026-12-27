@@ -1,0 +1,27 @@
+{
+  "name": "algopay-oracle-node",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone mTLS partial BLS12-381 G1 signer microservice for AlgoPay Oracle v2 quorum",
+  "main": "./dist/server.js",
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "@noble/curves": "^2.5.2",
+    "@noble/hashes": "^2.5.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsup": "^8.5.1",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
