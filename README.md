@@ -1,118 +1,94 @@
-# AlgoPay v2.1 — Payment Evidence & Safe Recovery
+# AlgoPay
 
-> Track what happens to a payment after it's submitted — settlement, resource delivery, retries, and refunds — as a signed, tamper-evident receipt trail. Works off-chain by default, with optional Algorand anchoring.
+> **An AI agent paid for an API call. Then the connection dropped. Now what?**
 
-AlgoPay records every step of a payment as a hash-chained receipt (`StatusReceipt`). If an HTTP response drops, a payment times out, or a refund happens later, you can prove what occurred and retry safely without charging the buyer twice. You do **not** need an Algorand wallet, ALGO funds, or a smart contract to use it.
+AlgoPay gives payments a **signed, tamper-evident paper trail** — tracking whether money settled, whether the resource was actually delivered, how to retry **without charging twice**, and how refunds get recorded cleanly.
 
-[Live App](https://algopay-oracle.vercel.app) · [Simulated Recovery Demo](https://algopay-oracle.vercel.app/#/demo) · [Dashboard & Explorer](https://algopay-oracle.vercel.app/#/dashboard) · [TestNet Anchor `#782200127`](https://lora.algokit.io/testnet/application/782200127) · [API Health](https://algopay-oracle.onrender.com/health/ready) · [SDK `v2.1.0` Release](https://github.com/PrathamKalburgi/AlgoPay-Oracle/releases/tag/v2.1)
+**No blockchain required.** It runs completely off-chain by default using Postgres and signed hash-chained receipts. When you want a permanent public proof, flip one flag to anchor settled payments on **Algorand** using post-quantum **Falcon-1024** signatures.
 
-For the design rationale behind this model, see **[Why AlgoPay Tracks Evidence & Safe Recovery](docs/why-evidence-and-recovery.md)**.
-
----
-
-## How a Payment Flows
-
-1. **Start & record:** A payment attempt is saved in PostgreSQL with a signed lifecycle receipt (`sequence = 1`).
-2. **Track three separate states:** Money settlement (`PaymentState`), resource delivery (`FulfillmentState`), and optional Algorand anchoring (`AttestationState`) are tracked independently so a dropped response never looks like a failed payment.
-3. **Recover without double-charging:** If a response drops or times out, read-only reconciliation checks the real status with exponential backoff and escalates to `MANUAL_REVIEW` if needed. Retries reuse the same idempotency key and never trigger a second charge.
-4. **Export or optionally anchor:** Download a self-contained `EvidenceBundle` JSON to verify offline anywhere. If anchoring is enabled (`ALGOPAY_ANCHOR_ENABLED=true`) and the payment reaches `SETTLED`, a final `APC-2` credential is submitted to Algorand (`AlgoPayOracleV2`, `#782200127`).
+[Try the Live Demo](https://algopay-oracle.vercel.app/#/demo) · [Open the Dashboard](https://algopay-oracle.vercel.app/#/dashboard) · [Live App](https://algopay-oracle.vercel.app) · [API Health](https://algopay-oracle.onrender.com/health/ready) · [SDK Download](https://github.com/PrathamKalburgi/AlgoPay-Oracle/releases/tag/v2.1)
 
 ---
 
-## Live Deployment (Algorand TestNet)
+## What It Solves
 
-| Component | Target |
-|---|---|
-| **Frontend (Vercel)** | https://algopay-oracle.vercel.app *(anchor toggle defaults to **OFF**)* |
-| **Backend & Workers (Render)** | https://algopay-oracle.onrender.com (`/health/live`, `/health/ready`, `/cases`, `/demo/simulate`) |
-| **Optional Terminal Anchor (`AlgoPayOracleV2`)** | [`#782200127`](https://lora.algokit.io/testnet/application/782200127) · AVM v12 · ARC-56 · `{ ints: 8, bytes: 2 }` · Falcon-1024 PQ (`ALGOPAY_ANCHOR_ENABLED=true` on Render for the live demo toggle) |
-| **Data Layer** | PostgreSQL 18 (append-only evidence, hash-chained receipts, transactional outbox) + Valkey/Redis (`noeviction`, BullMQ + SSE wake-ups) |
+Normal payment webhooks only tell you "a payment succeeded." They break down in the messy real world:
+
+- **Dropped response:** the buyer paid, the HTTP response vanished, and retrying risks charging them twice.
+- **Unconfirmed delivery:** money moved, but nobody can prove the API or file actually arrived.
+- **Refunds mixed with receipts:** a refund or reversal looks dangerously close to a "payment valid" proof if formats aren't separated.
+
+AlgoPay fixes all three by writing every step into an **append-only chain of signed receipts** (`StatusReceipt`).
 
 ---
 
-## Interface Preview
+## See It in Action
 
-### Architecture Flow (`v2.1`)
+### 1. Simulate a Dropped Payment (`/#/demo`)
 
-![AlgoPay v2.1 Architecture](docs/images/architecture-v2.1.png)
+![Simulated Payment Recovery Demo](docs/images/live-demo-v2.1.png)
 
-### Hero — Off-Chain Evidence & Safe Recovery
+No wallet or payment card needed. Run **Flow A** to watch a payment succeed, drop its HTTP response (`DELIVERY_UNCONFIRMED`), and recover safely on retry with **1 total charge**. Run **Flow B** to trigger `MANUAL_REVIEW` and issue a signed `REFUND_CONFIRMED` receipt — then click **Tamper Test** to flip one byte and watch verification catch it immediately.
 
-![AlgoPay v2.1 Hero](docs/images/hero-landing.png)
-
-### Signing Schemes (Post-Quantum Default)
-
-![Cryptographic Agility](docs/images/crypto-agility-v2.jpg)
-
-### Simulated Payment-to-Fulfillment Demo (`/#/demo`)
-
-![Simulated Recovery Demo](docs/images/live-demo-v2.1.png)
-
-> Try **Flow A** (dropped-response recovery with zero second charge), **Flow B** (`MANUAL_REVIEW` + signed off-chain `REFUND_CONFIRMED` remedy + live cross-context rejection check), **Happy Path**, **Tamper Test**, optional `#782200127` anchor toggle, and **`EvidenceBundle` JSON** export.
-
-### Dashboard & 3-State Cases (`/#/dashboard`)
+### 2. Inspect Every Case in Three Separate Tracks (`/#/dashboard`)
 
 ![Oracle Dashboard](docs/images/dashboard-v2.1.png)
 
-### Verification Explorer
+Every case tracks money, delivery, and optional blockchain anchoring separately so one failure never hides another.
+
+### 3. Verify Any Proof in the Browser
 
 ![Verification Explorer](docs/images/verification-explorer-v2.png)
 
-> Verify 52-char Algorand TXIDs (ARC-28 `PaymentVerifiedV2` logs only), `APC-2` credentials, standalone `StatusReceipt` records, or full **`EvidenceBundle` JSON** offline in the browser.
+Paste a full exported `EvidenceBundle` JSON, a standalone `StatusReceipt`, an `APC-2` payment proof, or a 52-character Algorand transaction ID to check signatures and hash links offline.
 
-### Direct Wallet Governance (No Server Admin Keys)
+### How It Fits Together
 
-![Direct Wallet Governance](docs/images/wallet-governance.png)
+![AlgoPay Architecture](docs/images/architecture-v2.1.png)
 
-> Deploy fresh `AlgoPayOracleV2` contracts, fund MBR float, manage oracle keys, update policies (BLS bit `0x04` excluded), transfer admin, or lock immutability directly from Pera, Defly, or Lute.
+### Hero & Wallet Governance Views
 
----
+![AlgoPay Hero](docs/images/hero-landing.png)
 
-## Core Rules at a Glance
+![Signing Schemes](docs/images/crypto-agility-v2.jpg)
 
-### 1. Three Independent State Tracks
+![Wallet Governance](docs/images/wallet-governance.png)
 
-| Track | States | Rule |
-|---|---|---|
-| **`PaymentState`** *(money)* | `PREPARED` → `SUBMITTED` → `SETTLEMENT_PENDING` \| `UNKNOWN` → `RECONCILING` → `SETTLED` \| `FAILED` \| `MANUAL_REVIEW` *(+ append-only compensating projections: `REFUND_PENDING`, `PARTIALLY_REFUNDED`, `REFUNDED`, `DISPUTED`, `REVERSED`)* | Pre-submit failure (`FAILED`) is separate from post-submit uncertainty (`UNKNOWN` / `SETTLEMENT_PENDING`). Timeouts **never** start a second payment. |
-| **`FulfillmentState`** *(delivery)* | `NOT_STARTED` → `IN_PROGRESS` → `DELIVERY_UNCONFIRMED` → `DELIVERED` \| `FAILED` \| `REMEDY_REQUIRED` \| `REMEDIED` | If a payment settles but the response drops, it becomes `DELIVERY_UNCONFIRMED` so you can replay or remedy without charging again. |
-| **`AttestationState`** *(optional Algorand anchor)* | `SKIPPED_OFFCHAIN_ONLY` \| `NOT_REQUESTED` → `QUEUED` → `SUBMITTED` → `CONFIRMED` \| `FAILED` | Only enters `QUEUED` when anchoring is enabled **and** `PaymentState === SETTLED`. Intermediate states never touch Algorand. |
-
-### 2. Separate Formats (`StatusReceipt` ≠ `APC-2`)
-
-- **Lifecycle receipts** use prefix **`"AlgoPay:StatusReceipt:v1:"`** (`sdk/src/statusReceipt.ts`) and chain `sequence` (`1..N`), `previous_receipt_hash`, `payment_terms_fingerprint`, `merchant_metadata_hash`, `source_evidence_hash`, all 3 state tracks, `scheme_id` (`1 | 2 | 4`), and `oracle_key_id`.
-- **Final payment proofs (`APC-2`)** use prefix **`"AlgoPay:APC2:"`** (`contracts/v2/crypto.py` & `sdk/src/apc2.ts`).
-- A signed `UNKNOWN`, `SETTLEMENT_PENDING`, `DELIVERY_UNCONFIRMED`, `MANUAL_REVIEW`, or `REFUND_CONFIRMED` receipt **always fails** `ProofVerifier.verifyOffchain()`.
-
-### 3. Refunds & Remedies Guardrail
-
-- Actions matching `refund`, `reversal`, `chargeback`, `remedy` (or prefixed `refund:`, `reversal:`, `chargeback:`, `remedy:`) are **rejected by default** in both `ProofVerifier.verifyOffchain()` and `ProofVerifier.verifyOnChain()` unless `{ allowCompensating: true }` is explicitly passed.
-- Refunds and remedies are appended as signed off-chain `StatusReceipt` entries — original `SETTLED` receipts and any on-chain `tx_id` stay unchanged.
-
-### 4. Atomic Writes & Separate Workers
-
-- Every state change runs in **one Postgres transaction**: validate transition → append `evidence_events` → sign & insert `status_receipts` → update `payment_cases` → insert `outbox_jobs`.
-- **`outboxPublisher`** uses a 2-phase lease (`FOR UPDATE SKIP LOCKED` → bump `next_attempt_at` → commit/release → publish to BullMQ outside DB tx) so Redis downtime never loses committed evidence.
-- **`reconciliationWorker`** handles `reconcile-payment` and `reconcile-fulfillment` only (read-only lookup, exponential backoff → `MANUAL_REVIEW`, never sends a second payment).
-- **`settlementWorker`** handles `attest-settlement` only (signs terminal `APC-2` and submits `PaymentVerifiedV2` to `#782200127` when anchoring is enabled).
-- **`GET /cases/:caseId/events`** replays stored events from Postgres via `Last-Event-ID` / `?afterSequence=`.
+> Optional Algorand contract management runs directly from Pera, Defly, or Lute — no admin private keys live on the server.
 
 ---
 
-## Install & Use `@algopayoracle/oracle-sdk` v2.1.0
+## How It Works
+
+1. **Record the payment attempt** with a unique `Idempotency-Key` and a fingerprint of the price/request terms.
+2. **Track three independent states:**
+   - **`PaymentState`** — did the money settle? (`PREPARED` → `SUBMITTED` → `SETTLEMENT_PENDING` / `UNKNOWN` → `RECONCILING` → `SETTLED` / `FAILED` / `MANUAL_REVIEW`, plus refunds/disputes)
+   - **`FulfillmentState`** — did the buyer receive what they paid for? (`NOT_STARTED` → `IN_PROGRESS` → `DELIVERY_UNCONFIRMED` → `DELIVERED` / `FAILED` / `REMEDY_REQUIRED` / `REMEDIED`)
+   - **`AttestationState`** — was it anchored on Algorand? (`SKIPPED_OFFCHAIN_ONLY` by default, or `QUEUED` → `SUBMITTED` → `CONFIRMED` / `FAILED`)
+3. **Retry safely:** a timeout or dropped response never starts a second payment. A background `reconciliationWorker` checks the real status with read-only lookups and escalates unresolved cases to `MANUAL_REVIEW`.
+4. **Keep proofs honest:**
+   - Lifecycle receipts (`"AlgoPay:StatusReceipt:v1:"`) are strictly separated from final payment proofs (`"AlgoPay:APC2:"`). A `PENDING`, `UNKNOWN`, or `REFUND_CONFIRMED` receipt **never** verifies as a valid payment proof.
+   - Refunds, reversals, chargebacks, and remedies are rejected by default by `ProofVerifier` unless the caller explicitly sets `allowCompensating: true`.
+   - Every state change, signed receipt, and background job is written in one Postgres transaction (using a `FOR UPDATE SKIP LOCKED` outbox) so temporary Redis outages never drop evidence.
+5. **Export & verify anywhere:** `GET /cases/:caseId/evidence` returns a self-contained `EvidenceBundle` JSON you can verify offline with the SDK or CLI.
+
+---
+
+## Quickstart
+
+### Install the SDK
 
 ```bash
 npm install https://github.com/PrathamKalburgi/AlgoPay-Oracle/releases/download/v2.1/algopayoracle-oracle-sdk-2.1.0.tgz
 ```
 
-### Sign & Verify Receipts Off-Chain (No Wallet or RPC Needed)
+### Sign & Verify a Receipt Off-Chain (Zero Wallet Needed)
 
 ```ts
 import {
   FalconOracleSigner,
   computePaymentTermsFingerprint,
   signStatusReceipt,
-  verifyEvidenceBundle,
   ProofVerifier,
 } from "@algopayoracle/oracle-sdk";
 
@@ -124,8 +100,8 @@ const termsFp = computePaymentTermsFingerprint({
   currency: "INR",
 });
 
-// Sign a hash-chained lifecycle receipt (off-chain, zero ALGO cost)
-const r1 = await signStatusReceipt(signer, {
+// 1. Sign a lifecycle receipt off-chain (no wallet, no gas)
+const receipt = await signStatusReceipt(signer, {
   receipt_id: "rcpt_01",
   case_id: "case_01",
   canonical_id: "x402:pay_01",
@@ -143,91 +119,99 @@ const r1 = await signStatusReceipt(signer, {
   previous_receipt_hash: "0".repeat(64),
 });
 
-// Status receipts NEVER pass as APC-2 final payment proofs
+// 2. Safety check: a lifecycle receipt never passes as a final APC-2 payment proof
 const verifier = new ProofVerifier({ network: "testnet" });
-const asApc2 = verifier.verifyOffchain(r1 as never, {
+const check = verifier.verifyOffchain(receipt as never, {
   expectedOraclePublicKey: signer.publicKey,
 });
-// asApc2.valid === false
+// check.valid === false
 ```
 
-### Verify an Exported `EvidenceBundle` via CLI
+### Verify an Exported Evidence Bundle from the CLI
 
 ```bash
 npx algopay verify-bundle algopay-evidence-case_01.json
-# Optional: also verify terminal Algorand txId against TestNet Indexer
+
+# Also check the optional Algorand anchor on TestNet
 npx algopay verify-bundle algopay-evidence-case_01.json --on-chain --expected-app-id 782200127
 ```
 
-Browser-only verifiers can import `@algopayoracle/oracle-sdk/verify` (zero `node:*` or `algosdk` imports).
+Browser apps can import `@algopayoracle/oracle-sdk/verify` (no Node built-ins or `algosdk` required).
 
 ---
 
-## API Endpoints
+## API Overview
 
-| Endpoint | Purpose |
+| Endpoint | What It Does |
 |---|---|
-| `POST /demo/simulate` | Simulate **Flow A** (`dropped_response`), **Flow B** (`manual_review`), or `happy_path` (optional `anchoring_enabled`, defaults `false`) |
-| `POST /demo/simulate/:caseId/retry` | Idempotent retry with the same key (zero second payment) |
-| `POST /demo/simulate/:caseId/remedy` | Append signed off-chain `REFUND_CONFIRMED` / `REMEDIED` receipt + live `ProofVerifier` rejection check |
-| `POST /x402/resource/:slug` | Paid x402 resource middleware (`Idempotency-Key`, never returns a second `402`) |
-| `GET /cases` / `GET /cases/:caseId` | List & inspect 3-state case projections |
-| `GET /cases/:caseId/evidence` | Export self-contained `EvidenceBundle` JSON |
-| `GET /cases/:caseId/events` | Durable cursor-based SSE replay (`Last-Event-ID` / `?afterSequence=`) |
-| `POST /cases/:caseId/remedy` | Append signed off-chain compensating/remedy receipt |
-| `GET /health/live` / `GET /health/ready` | Liveness & readiness probes (skips Algorand checks when `ALGOPAY_ANCHOR_ENABLED=false`) |
+| `POST /demo/simulate` | Simulate a dropped response (`dropped_response`), `manual_review`, or `happy_path` |
+| `POST /demo/simulate/:caseId/retry` | Retry with the same idempotency key (zero duplicate charge) |
+| `POST /demo/simulate/:caseId/remedy` | Append a signed off-chain refund/remedy receipt and run the cross-context check |
+| `POST /x402/resource/:slug` | Paid x402 resource middleware that never issues a second `402` for the same key |
+| `GET /cases` · `GET /cases/:caseId` | List and inspect payment cases |
+| `GET /cases/:caseId/evidence` | Download a self-contained `EvidenceBundle` JSON |
+| `GET /cases/:caseId/events` | Stream case updates via SSE with cursor replay (`Last-Event-ID` / `?afterSequence=`) |
+| `POST /cases/:caseId/remedy` | Record a signed off-chain refund or remedy |
+| `GET /health/live` · `GET /health/ready` | Service health checks |
 
-Existing v2.0 endpoints (`/create-order`, `/verify-payment`, `/webhook/*`, `/dashboard/*`, `/verify`) remain active.
+Payment webhook and verification routes (`/create-order`, `/verify-payment`, `/webhook/*`, `/dashboard/*`, `/verify`) are also built in for Razorpay, Stripe, and custom HMAC providers.
 
 ---
 
-## Optional Algorand Anchoring (`AlgoPayOracleV2`)
+## Live Deployment
 
-Anchoring is **off by default** (`ALGOPAY_ANCHOR_ENABLED=false`). To enable final on-chain proofs, set `ALGOPAY_ANCHOR_ENABLED=true`, `ALGO_APP_ID=782200127`, and `FEE_PAYER_MNEMONIC`.
+- **Frontend:** https://algopay-oracle.vercel.app *(off-chain by default; anchor toggle starts OFF)*
+- **Backend API:** https://algopay-oracle.onrender.com
+- **Optional Algorand TestNet Anchor:** [`#782200127`](https://lora.algokit.io/testnet/application/782200127) (`AlgoPayOracleV2`, AVM v12, ARC-56, Falcon-1024)
 
-| `scheme_id` | Scheme | Public Key | Box MBR (`µALGO`) | Status |
+### Optional Algorand Anchoring
+
+Anchoring is **off by default** (`ALGOPAY_ANCHOR_ENABLED=false`). To enable on-chain final proofs, set `ALGOPAY_ANCHOR_ENABLED=true`, `ALGO_APP_ID`, and `FEE_PAYER_MNEMONIC` on the backend.
+
+| `scheme_id` | Scheme | Public Key | Box MBR | Status |
 |---:|---|---:|---:|---|
-| `1` | Ed25519 Legacy | `32 B` | `38,500` (`0.0385 ALGO`) | Supported classical fallback |
-| `2` | **Falcon-1024 PQ** *(default)* | `1,793 B` | `742,900` (`0.7429 ALGO`) | Active on TestNet `#782200127` |
-| `3` | BLS12-381 Quorum (G2) | `96 B` | `64,100` (`0.0641 ALGO`) | *Deferred — excluded from active policy masks (`0x04`)* |
-| `4` | Hybrid Ed25519+Falcon | `1,825 B` | `755,700` (`0.7557 ALGO`) | Active above `hybrid_threshold_minor` |
+| `1` | Ed25519 | `32 B` | `0.0385 ALGO` | Supported fallback |
+| `2` | **Falcon-1024** *(default)* | `1,793 B` | `0.7429 ALGO` | Active on TestNet `#782200127` |
+| `3` | BLS12-381 Quorum | `96 B` | `0.0641 ALGO` | Deferred (excluded from active policy masks) |
+| `4` | Hybrid Ed25519 + Falcon | `1,825 B` | `0.7557 ALGO` | Active above policy threshold |
 
-- **Policy box:** `34,100 µALGO` (`0.0341 ALGO`) · **Replay-lock box:** `19,300 µALGO` (`0.0193 ALGO`, reclaimable via permissionless `prune_expired_locks`) · **Creator MBR:** `628,000 µALGO` (`0.6280 ALGO`, `extra_program_pages = 2`).
+Policy boxes cost `0.0341 ALGO` and replay-lock boxes cost `0.0193 ALGO` (reclaimable via `prune_expired_locks`).
 
 ---
 
-## Repository Structure
-
-```text
-AlgoPay-Oracle/
-├── sdk/                # @algopayoracle/oracle-sdk v2.1.0 (statusReceipt, ProofVerifier, x402, CLI)
-├── backend/            # Express 5 + Postgres outbox + reconciliationWorker + settlementWorker + SSE
-├── frontend/           # React 19 + simulated demo + 3-state dashboard + wallet governance
-├── contracts/          # PuyaPy AlgoPayOracleV2 (AVM v12, ARC-56) + LocalNet & TestNet #782200127 smoke tests
-├── oracle-node/        # Deferred standalone mTLS BLS12-381 G1 signer
-├── .github/workflows/  # publish-sdk.yml (npm release workflow)
-└── docs/               # Design rationale, ADRs, runbooks, design brief, screenshots
-```
-
-## Local Development
+## Run Locally
 
 ```bash
 npm install
 npm run build --workspace=@algopayoracle/oracle-sdk && npm run test:sdk
 npm run build --workspace=algopay-oracle-backend && npm run test:backend
 npm run lint:frontend && npm run build:frontend
+```
 
-# Contract TestNet smoke test (read-only against #782200127)
+Read-only TestNet smoke test against app `#782200127`:
+
+```bash
 contracts/.venv/Scripts/python.exe -m pytest contracts/tests/test_falcon_e2e_localnet.py contracts/tests/test_testnet_smoke.py -v
 ```
 
-## Documentation
+## Project Layout
 
-- [Why AlgoPay Tracks Evidence & Safe Recovery](docs/why-evidence-and-recovery.md)
+```text
+sdk/          # TypeScript SDK (StatusReceipt, ProofVerifier, x402, payment adapters, CLI)
+backend/      # Express 5 API, Postgres transactional outbox, reconciliation & settlement workers
+frontend/     # React 19 app, simulated recovery demo, 3-state dashboard, wallet governance
+contracts/    # PuyaPy AlgoPayOracleV2 smart contract (AVM v12, ARC-56) + tests
+oracle-node/  # Standalone mTLS BLS12-381 signer node (deferred)
+docs/         # Design notes, ADRs, runbooks, screenshots
+```
+
+## Docs
+
+- [Why AlgoPay is built this way](docs/why-evidence-and-recovery.md)
 - [MainNet PQ Admin Migration Runbook](docs/runbooks/mainnet-pq-admin-migration.md)
 - [ADR 001: 2027 ML-DSA-65 Chunked Staging](docs/adr/001-2027-mldsa-chunked-staging.md)
-- [Lusion Frontend Design Brief](docs/design/lusion-design-brief.md)
+- [Frontend Design Brief](docs/design/lusion-design-brief.md)
 
 ## License
 
-This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+MIT — see [LICENSE](LICENSE).
