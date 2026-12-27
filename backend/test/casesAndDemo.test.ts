@@ -238,8 +238,23 @@ describe("cases, x402 recovery, demo simulate & cursor SSE replay", () => {
 
   it("POST /cases/:caseId/remedy preserves original SETTLED receipt and existing tx_id", async () => {
     const { app, caseRepo, signer } = setupEvidenceApp();
-    const sim = await request(app).post("/demo/simulate").send({ scenario: "happy_path" });
+    const sim = await request(app)
+      .post("/demo/simulate")
+      .send({ scenario: "happy_path", anchoring_enabled: true });
+    expect(sim.status).toBe(200);
+    expect(sim.body.case.attestation_state).toBe("QUEUED");
     const caseId = sim.body.case.case_id as string;
+
+    await caseRepo.appendEventAndReceipt(
+      {
+        case_id: caseId,
+        event_type: "ATTESTATION_SUBMITTED",
+        source: "settlement-worker",
+        source_event_id: "tx_ev_sub",
+        attestation_state: "SUBMITTED",
+      },
+      signer,
+    );
     await caseRepo.appendEventAndReceipt(
       {
         case_id: caseId,
@@ -377,6 +392,7 @@ describe("cases, x402 recovery, demo simulate & cursor SSE replay", () => {
       expect(received).toContain("id: 4\n");
       expect(received).toContain("event: REMEDY_REQUIRED");
     } finally {
+      server.closeAllConnections?.();
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
     }
   });

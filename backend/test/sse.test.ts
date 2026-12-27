@@ -64,20 +64,28 @@ describe("SSE capability tokens and caps", () => {
     const addr = server.address();
     const port = typeof addr === "object" && addr ? addr.port : 0;
 
-    const req1 = http.get(`http://127.0.0.1:${port}/orders/o1/events?token=${encodeURIComponent(tok1)}`);
-    const req2 = http.get(`http://127.0.0.1:${port}/orders/o1/events?token=${encodeURIComponent(tok1)}`);
-
     const waitStatus = (r: http.ClientRequest) =>
-      new Promise<number>((resolve) => r.on("response", (res) => resolve(res.statusCode ?? 0)));
+      new Promise<number>((resolve, reject) => {
+        r.once("response", (res) => resolve(res.statusCode ?? 0));
+        r.once("error", reject);
+      });
 
-    expect(await waitStatus(req1)).toBe(200);
-    expect(await waitStatus(req2)).toBe(200);
+    const req1 = http.get(`http://127.0.0.1:${port}/orders/o1/events?token=${encodeURIComponent(tok1)}`);
+    const p1 = waitStatus(req1);
+    const req2 = http.get(`http://127.0.0.1:${port}/orders/o1/events?token=${encodeURIComponent(tok1)}`);
+    const p2 = waitStatus(req2);
 
-    const third = await request(app).get(`/orders/o1/events?token=${encodeURIComponent(tok1)}`);
-    expect(third.status).toBe(503);
+    try {
+      expect(await p1).toBe(200);
+      expect(await p2).toBe(200);
 
-    req1.destroy();
-    req2.destroy();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+      const third = await request(app).get(`/orders/o1/events?token=${encodeURIComponent(tok1)}`);
+      expect(third.status).toBe(503);
+    } finally {
+      req1.destroy();
+      req2.destroy();
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
