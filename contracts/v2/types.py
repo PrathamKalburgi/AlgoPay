@@ -6,6 +6,8 @@ from algopy import arc4
 
 Bytes3: TypeAlias = arc4.StaticArray[arc4.Byte, Literal[3]]
 Bytes32: TypeAlias = arc4.StaticArray[arc4.Byte, Literal[32]]
+Bytes48: TypeAlias = arc4.StaticArray[arc4.Byte, Literal[48]]
+Bytes96: TypeAlias = arc4.StaticArray[arc4.Byte, Literal[96]]
 
 
 class OracleRecord(arc4.Struct):

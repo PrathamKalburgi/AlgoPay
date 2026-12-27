@@ -275,7 +275,7 @@ def test_oracle_lifecycle_and_revocation_audit_window() -> None:
             with pytest.raises(AssertionError, match="only admin"):
                 contract.add_oracle(arc4.UInt8(SCHEME_ED25519), arc4.DynamicBytes(b"\x01" * 32))
 
-        # Valid add for Ed25519, Falcon-1024, BLS, Hybrid
+        # Valid add for Ed25519, Falcon-1024, Hybrid; BLS requires add_bls_oracle (PoP)
         ed_pk = b"\x11" * ED25519_PUBKEY_BYTES
         fal_pk = b"\x22" * FALCON1024_PUBKEY_BYTES
         bls_pk = b"\x33" * BLS_G2_PUBKEY_BYTES
@@ -284,11 +284,12 @@ def test_oracle_lifecycle_and_revocation_audit_window() -> None:
         ed_id = contract.add_oracle(arc4.UInt8(SCHEME_ED25519), arc4.DynamicBytes(ed_pk))
         assert ed_id.bytes.value == _ref_key_id(SCHEME_ED25519, ed_pk)
         contract.add_oracle(arc4.UInt8(SCHEME_FALCON1024), arc4.DynamicBytes(fal_pk))
-        contract.add_oracle(arc4.UInt8(SCHEME_BLS_QUORUM), arc4.DynamicBytes(bls_pk))
+        with pytest.raises(AssertionError, match="add_bls_oracle"):
+            contract.add_oracle(arc4.UInt8(SCHEME_BLS_QUORUM), arc4.DynamicBytes(bls_pk))
         contract.add_oracle(arc4.UInt8(SCHEME_HYBRID), arc4.DynamicBytes(hyb_pk))
 
-        assert contract.oracle_count.value == UInt64(4)
-        assert contract.active_oracle_count.value == UInt64(4)
+        assert contract.oracle_count.value == UInt64(3)
+        assert contract.active_oracle_count.value == UInt64(3)
         assert contract.is_oracle_active(ed_id) == arc4.Bool(True)
 
         # Duplicate rejected
@@ -301,8 +302,8 @@ def test_oracle_lifecycle_and_revocation_audit_window() -> None:
 
         # Revoke Ed25519 oracle
         contract.revoke_oracle(ed_id)
-        assert contract.oracle_count.value == UInt64(4)
-        assert contract.active_oracle_count.value == UInt64(3)
+        assert contract.oracle_count.value == UInt64(3)
+        assert contract.active_oracle_count.value == UInt64(2)
         assert contract.is_oracle_active(ed_id) == arc4.Bool(False)
 
         raw = ctx.ledger.get_box(contract, Bytes(ORACLE_BOX_PREFIX) + ed_id.bytes)
@@ -322,15 +323,15 @@ def test_oracle_lifecycle_and_revocation_audit_window() -> None:
         # Delete allowed once audit window elapses
         ctx.ledger.patch_global_fields(latest_timestamp=1_000 + REVOCATION_AUDIT_SECS)
         contract.delete_revoked_oracle(ed_id)
-        assert contract.oracle_count.value == UInt64(3)
-        assert contract.active_oracle_count.value == UInt64(3)
+        assert contract.oracle_count.value == UInt64(2)
+        assert contract.active_oracle_count.value == UInt64(2)
 
         # Pause bypasses revocation audit window for emergency purge
         fal_id = Bytes32.from_bytes(_ref_key_id(SCHEME_FALCON1024, fal_pk))
         contract.revoke_oracle(fal_id)
         contract.set_paused(arc4.Bool(True))
         contract.delete_revoked_oracle(fal_id)
-        assert contract.oracle_count.value == UInt64(2)
+        assert contract.oracle_count.value == UInt64(1)
 
 
 def test_optional_mbr_payment_validation() -> None:
