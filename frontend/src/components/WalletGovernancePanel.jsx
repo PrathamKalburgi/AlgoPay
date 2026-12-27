@@ -69,6 +69,22 @@ function bytesToHex(bytes) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * Exact decimal ALGO string -> microALGO BigInt without IEEE-754 float rounding.
+ */
+function parseAlgoToMicroAlgo(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!/^\d+(?:\.\d{1,6})?$/.test(trimmed)) {
+    throw new Error("Enter a positive ALGO amount with at most 6 decimal places.");
+  }
+  const [wholeStr, fracStr = ""] = trimmed.split(".");
+  const micro = BigInt(wholeStr) * 1_000_000n + BigInt(fracStr.padEnd(6, "0"));
+  if (micro <= 0n) {
+    throw new Error("Enter a positive ALGO amount to withdraw.");
+  }
+  return micro;
+}
+
 export default function WalletGovernancePanel({ stats }) {
   const { isReady, wallets, activeWallet, activeAddress, transactionSigner } = useWallet();
 
@@ -259,11 +275,7 @@ export default function WalletGovernancePanel({ stats }) {
     runGovernanceCall("withdraw_excess_mbr", async () => {
       const receiver = withdrawReceiver.trim();
       if (!receiver) throw new Error("Receiver address is required.");
-      const algoNum = Number(withdrawAlgo);
-      if (!Number.isFinite(algoNum) || algoNum <= 0) {
-        throw new Error("Enter a positive ALGO amount to withdraw.");
-      }
-      const amountMicro = BigInt(Math.round(algoNum * 1_000_000));
+      const amountMicro = parseAlgoToMicroAlgo(withdrawAlgo);
       if (appBalanceMicro !== null && appMinBalanceMicro !== null) {
         if (appBalanceMicro < appMinBalanceMicro + EXCESS_MBR_SAFETY_BUFFER_MICROALGO + amountMicro) {
           throw new Error(`Withdrawal violates ${EXCESS_MBR_SAFETY_BUFFER_DISPLAY} safety buffer.`);

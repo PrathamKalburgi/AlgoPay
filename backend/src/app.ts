@@ -630,9 +630,10 @@ export function createPublicApp(deps: PublicAppDeps): Express {
   });
 
   app.post("/dashboard/verify-offchain", limiterDefault, (req: Request, res: Response) => {
-    const proof = (req.body as { proof?: unknown } | undefined)?.proof;
-    if (!proof || typeof proof !== "object") {
-      res.status(400).json({ valid: false, reason: "body must contain a proof object" });
+    const body = req.body as { proof?: unknown; credential?: unknown } | undefined;
+    const proof = body?.proof ?? body?.credential;
+    if (!proof || typeof proof !== "object" || Array.isArray(proof)) {
+      res.status(400).json({ valid: false, reason: "body must contain a proof or credential object" });
       return;
     }
     if (!deps.verifyOffchain) {

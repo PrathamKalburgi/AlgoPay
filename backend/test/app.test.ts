@@ -373,4 +373,24 @@ describe("public app routes", () => {
     expect(vp.body.valid).toBe(true);
     expect(vp.body.event.amount_minor).toBe("10050");
   });
+
+  it("POST /dashboard/verify-offchain accepts either proof or credential and rejects missing body", async () => {
+    const { app } = setupTestApp();
+
+    const viaProof = await request(app)
+      .post("/dashboard/verify-offchain")
+      .send({ proof: { apc: "2" } });
+    expect(viaProof.status).toBe(200);
+    expect(viaProof.body.valid).toBe(true);
+
+    const viaCred = await request(app)
+      .post("/dashboard/verify-offchain")
+      .send({ credential: { apc: "2" } });
+    expect(viaCred.status).toBe(200);
+    expect(viaCred.body.valid).toBe(true);
+
+    const empty = await request(app).post("/dashboard/verify-offchain").send({});
+    expect(empty.status).toBe(400);
+    expect(empty.body.valid).toBe(false);
+  });
 });
