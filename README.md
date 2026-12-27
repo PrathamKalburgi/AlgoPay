@@ -30,7 +30,7 @@
 
 ### Cryptographic Agility
 
-![Cryptographic Agility](docs/images/crypto-agility.png)
+![Cryptographic Agility](docs/images/crypto-agility-v2.jpg)
 
 > Built-in multi-scheme support: Falcon-1024 default, Hybrid Ed25519+Falcon-1024 for high-value thresholds, BLS12-381 `t`-of-`n` quorum, and staged 2027 ML-DSA-65 roadmap.
 
