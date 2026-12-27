@@ -12,12 +12,21 @@ const SCHEME_LABELS = {
 };
 
 const SCHEME_COLORS = {
-  1: "var(--text2)",
-  2: "var(--accent)",
-  3: "var(--blue)",
-  4: "var(--purple)",
-  5: "var(--amber)",
-  6: "var(--amber)",
+  1: "var(--scheme-ed25519)",
+  2: "var(--scheme-falcon)",
+  3: "var(--scheme-bls)",
+  4: "var(--scheme-hybrid)",
+  5: "var(--scheme-reserved)",
+  6: "var(--scheme-reserved)",
+};
+
+const SCHEME_TONES = {
+  1: "neutral",
+  2: "ok",
+  3: "info",
+  4: "hybrid",
+  5: "warn",
+  6: "warn",
 };
 
 /**
@@ -70,13 +79,14 @@ export function formatMinorAmount(amountMinor, currency = "INR") {
 }
 
 /**
- * Map numeric APC-2 scheme_id to display label and accent color.
+ * Map numeric APC-2 scheme_id to display label and theme-aware accent token.
  */
 export function schemeBadge(schemeId) {
   const id = Number(schemeId);
   const label = SCHEME_LABELS[id] || (id ? `Scheme #${id}` : "Unknown");
-  const color = SCHEME_COLORS[id] || "var(--text2)";
-  return { id, label, color };
+  const color = SCHEME_COLORS[id] || "var(--scheme-ed25519)";
+  const tone = SCHEME_TONES[id] || "neutral";
+  return { id, label, color, tone };
 }
 
 /**

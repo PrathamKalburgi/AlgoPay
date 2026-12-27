@@ -1,53 +1,81 @@
 import { useState, useEffect, useRef } from "react";
+import CrosshairRail from "../components/CrosshairRail";
 import WalletGovernancePanel from "../components/WalletGovernancePanel";
 import { formatMinorAmount, formatNetworkLabel, schemeBadge } from "../lib/format";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
-// ── Shared primitives ─────────────────────────────────────────────────────────
-const Pill = ({ children, color = "var(--accent)" }) => (
-  <span style={{ padding: "2px 9px", background: `${color}12`, color, border: `1px solid ${color}28`, borderRadius: 12, fontFamily: "var(--mono)", fontSize: 10, whiteSpace: "nowrap" }}>
-    {children}
-  </span>
-);
-
-const Card = ({ children, style }) => (
-  <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--rl)", ...style }}>
-    {children}
-  </div>
-);
-
-const StatCard = ({ label, value, sub, accent }) => (
-  <Card style={{ padding: "18px 20px" }}>
-    <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px", marginBottom: 8 }}>{label}</div>
-    <div style={{ fontSize: 28, fontWeight: 700, color: accent || "var(--text)", fontFamily: "var(--mono)", marginBottom: 4 }}>{value ?? "—"}</div>
-    {sub && <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 11 }}>{sub}</div>}
-  </Card>
-);
-
-function Spinner({ size = 16 }) {
-  return <div style={{ width: size, height: size, border: "2px solid var(--border)", borderTop: "2px solid var(--accent)", borderRadius: "50%", animation: "spin .8s linear infinite", flexShrink: 0 }} />;
-}
-
-const STATUS_COLOR = {
-  confirmed: "var(--accent)",
-  queued: "var(--blue)",
-  signing: "var(--purple)",
-  submitting: "var(--amber)",
-  failed: "var(--red)",
-  dead_letter: "var(--red)",
+const STATUS_STYLE = {
+  confirmed: { color: "var(--ok-ink)", bg: "var(--ok-bg)", border: "var(--ok-border)" },
+  queued: { color: "var(--info-ink)", bg: "var(--info-bg)", border: "var(--info-border)" },
+  signing: { color: "#6d28d9", bg: "rgba(109, 40, 217, 0.08)", border: "rgba(109, 40, 217, 0.3)" },
+  submitting: { color: "var(--warn-ink)", bg: "var(--warn-bg)", border: "var(--warn-border)" },
+  failed: { color: "var(--err-ink)", bg: "var(--err-bg)", border: "var(--err-border)" },
+  dead_letter: { color: "var(--err-ink)", bg: "var(--err-bg)", border: "var(--err-border)" },
 };
 
+function Badge({ children, color = "var(--ink-muted-light)", bg = "var(--bg-light)", border = "var(--border-light)" }) {
+  return (
+    <span className="status-badge" style={{ color, background: bg, borderColor: border }}>
+      {children}
+    </span>
+  );
+}
+
+function StatCard({ label, value, sub, accent }) {
+  return (
+    <div className="studio-card" style={{ padding: "18px 20px" }}>
+      <div className="eyebrow" style={{ fontSize: "0.68rem", marginBottom: 8 }}>
+        {label}
+      </div>
+      <div
+        style={{
+          fontSize: "clamp(1.5rem, 2.2vw, 2rem)",
+          fontWeight: 600,
+          color: accent || "#000000",
+          fontFamily: "var(--mono)",
+          marginBottom: 4,
+        }}
+      >
+        {value ?? "—"}
+      </div>
+      {sub && (
+        <div style={{ color: "var(--ink-muted-light)", fontFamily: "var(--mono)", fontSize: "0.72rem" }}>
+          {sub}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Spinner({ size = 16 }) {
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        display: "inline-block",
+        width: size,
+        height: size,
+        border: "2px solid var(--border-light)",
+        borderTopColor: "var(--blue)",
+        borderRadius: "50%",
+        animation: "spin 0.8s linear infinite",
+        flexShrink: 0,
+      }}
+    />
+  );
+}
+
 const TABS = [
-  { id: "txns",     label: "Transactions" },
+  { id: "txns", label: "Transactions" },
   { id: "explorer", label: "Verification Explorer" },
-  { id: "oracle",   label: "Governance" },
-  { id: "logs",     label: "Admin Logs" },
-  { id: "sdk",      label: "SDK Setup" },
+  { id: "oracle", label: "Governance" },
+  { id: "logs", label: "Admin Logs" },
+  { id: "sdk", label: "SDK Setup" },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  TAB 1 — Transactions (Postgres settlements ledger)
+//  TAB 1 — Transactions (Postgres settlements ledger, semantic responsive table)
 // ─────────────────────────────────────────────────────────────────────────────
 function TxnsTab({ stats }) {
   const [txns, setTxns] = useState([]);
@@ -101,129 +129,223 @@ function TxnsTab({ stats }) {
   });
 
   const providers = [...new Set(txns.map((t) => t.provider).filter(Boolean))];
-  const providerColor = (p) =>
-    p === "razorpay" ? "var(--blue)" : p === "demo" ? "var(--purple)" : p === "stripe" ? "var(--amber)" : "var(--text2)";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
-        <StatCard label="TOTAL VERIFIED" value={stats?.total_verified ?? "—"} accent="var(--accent)" sub={stats?.network ? `on Algorand ${networkLabel}` : "on-chain count"} />
-        <StatCard label="LOADED ROWS" value={txns.length} sub="from settlements ledger" />
-        <StatCard label="ACTIVE ORACLES" value={stats?.active_oracle_count ?? stats?.oracle_count ?? "—"} sub="active registry keys" />
-        <StatCard label="CONTRACT" value={stats?.app_id ? `#${stats.app_id}` : "—"} sub={networkLabel} />
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+          gap: 12,
+        }}
+      >
+        <StatCard
+          label="Total Verified"
+          value={stats?.total_verified ?? "—"}
+          accent="var(--ok-ink)"
+          sub={stats?.network ? `on Algorand ${networkLabel}` : "on-chain count"}
+        />
+        <StatCard label="Loaded Rows" value={txns.length} sub="from settlements ledger" />
+        <StatCard
+          label="Active Oracles"
+          value={stats?.active_oracle_count ?? stats?.oracle_count ?? "—"}
+          sub="active registry keys"
+        />
+        <StatCard
+          label="Contract"
+          value={stats?.app_id ? `#${stats.app_id}` : "—"}
+          accent="var(--blue)"
+          sub={networkLabel}
+        />
       </div>
 
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <input
+          aria-label="Filter transactions"
           placeholder="Search by canonical_id, payment_id, order_id, txId…"
           value={filter.search}
           onChange={(e) => setFilter((f) => ({ ...f, search: e.target.value }))}
-          style={{ flex: 1, minWidth: 220, padding: "9px 14px", background: "var(--elevated)", border: "1px solid var(--border)", borderRadius: "var(--r)", color: "var(--text)", fontFamily: "var(--mono)", fontSize: 12, outline: "none" }}
+          className="studio-input"
+          style={{ flex: 1, minWidth: 220, background: "#ffffff" }}
         />
         <select
+          aria-label="Filter by payment provider"
           value={filter.provider}
           onChange={(e) => setFilter((f) => ({ ...f, provider: e.target.value }))}
-          style={{ padding: "9px 14px", background: "var(--elevated)", border: "1px solid var(--border)", borderRadius: "var(--r)", color: "var(--text)", fontFamily: "var(--mono)", fontSize: 12, outline: "none" }}
+          className="studio-input"
+          style={{ width: "auto", minWidth: 160, background: "#ffffff" }}
         >
           <option value="">All providers</option>
           {providers.map((p) => (
-            <option key={p} value={p}>{p}</option>
+            <option key={p} value={p}>
+              {p}
+            </option>
           ))}
         </select>
         <button
+          type="button"
           onClick={loadTxns}
-          style={{ padding: "9px 16px", background: "var(--elevated)", border: "1px solid var(--border)", borderRadius: "var(--r)", color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 12, cursor: "pointer" }}
+          className="studio-pill studio-pill--black"
+          style={{ minHeight: 44 }}
         >
           ↻ Refresh
         </button>
       </div>
 
-      <Card style={{ overflowX: "auto" }}>
-        <div style={{ minWidth: 780 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "2fr 0.8fr 1.2fr 0.9fr 0.8fr 1fr 0.8fr", gap: 8, padding: "10px 18px", borderBottom: "1px solid var(--border)", background: "var(--elevated)" }}>
-            {["Canonical ID", "Provider", "Scheme", "Amount", "Status", "Tx ID", "Time"].map((h) => (
-              <div key={h} style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px" }}>{h}</div>
-            ))}
-          </div>
+      <div
+        tabIndex={0}
+        role="region"
+        aria-labelledby="settlements-table-caption"
+        className="table-wrapper"
+      >
+        <table className="studio-table">
+          <caption id="settlements-table-caption" className="visually-hidden">
+            Verified payment settlements ledger
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Canonical ID</th>
+              <th scope="col">Provider</th>
+              <th scope="col">Scheme</th>
+              <th scope="col">Amount</th>
+              <th scope="col">Status</th>
+              <th scope="col">Tx ID</th>
+              <th scope="col">Time</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && (
+              <tr>
+                <td colSpan={7} style={{ padding: 32, textAlign: "center" }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 10, fontFamily: "var(--mono)", fontSize: "0.8125rem", color: "var(--ink-muted-light)" }}>
+                    <Spinner /> Loading settlements ledger…
+                  </span>
+                </td>
+              </tr>
+            )}
 
-          {loading && (
-            <div style={{ padding: 32, display: "flex", alignItems: "center", justifyContent: "center", gap: 12 }}>
-              <Spinner /> <span style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 12 }}>Loading settlements ledger…</span>
-            </div>
-          )}
+            {!loading && filtered.length === 0 && (
+              <tr>
+                <td colSpan={7} style={{ padding: 32, textAlign: "center", fontFamily: "var(--mono)", fontSize: "0.8125rem", color: "var(--ink-muted-light)" }}>
+                  {txns.length === 0
+                    ? "No verified settlements yet — run a demo payment first."
+                    : "No results match the current filter."}
+                </td>
+              </tr>
+            )}
 
-          {!loading && filtered.length === 0 && (
-            <div style={{ padding: 32, textAlign: "center", color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 12 }}>
-              {txns.length === 0 ? "No verified settlements yet — run a demo payment first" : "No results match the filter"}
-            </div>
-          )}
+            {!loading &&
+              filtered.map((t, i) => {
+                const rowKey = t.canonical_id || t.txId || String(i);
+                const badge = schemeBadge(t.scheme_id);
+                const statusColors = STATUS_STYLE[t.status] || {
+                  color: "var(--ink-muted-light)",
+                  bg: "var(--bg-light)",
+                  border: "var(--border-light)",
+                };
+                const isSelected = selected?.canonical_id === t.canonical_id && selected?.txId === t.txId;
+                const timeSource = t.confirmed_at || t.created_at;
+                const toggleSelect = () => setSelected(isSelected ? null : t);
 
-          {!loading &&
-            filtered.map((t, i) => {
-              const rowKey = t.canonical_id || t.txId || String(i);
-              const badge = schemeBadge(t.scheme_id);
-              const isSelected = selected?.canonical_id === t.canonical_id && selected?.txId === t.txId;
-              const timeSource = t.confirmed_at || t.created_at;
-              return (
-                <div
-                  key={rowKey}
-                  onClick={() => setSelected(isSelected ? null : t)}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "2fr 0.8fr 1.2fr 0.9fr 0.8fr 1fr 0.8fr",
-                    gap: 8,
-                    alignItems: "center",
-                    padding: "12px 18px",
-                    borderBottom: i < filtered.length - 1 ? "1px solid var(--border2)" : "none",
-                    cursor: "pointer",
-                    transition: "background .15s",
-                    background: isSelected ? "var(--accent-dim)" : "transparent",
-                  }}
-                  onMouseEnter={(e) => {
-                    if (!isSelected) e.currentTarget.style.background = "var(--elevated)";
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!isSelected) e.currentTarget.style.background = "transparent";
-                  }}
-                >
-                  <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--accent)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {t.canonical_id}
-                  </div>
-                  <div><Pill color={providerColor(t.provider)}>{t.provider || "—"}</Pill></div>
-                  <div><Pill color={badge.color}>{badge.label}</Pill></div>
-                  <div style={{ fontFamily: "var(--mono)", fontSize: 12, color: "var(--text)" }}>
-                    {formatMinorAmount(t.amount_minor, t.currency)}
-                  </div>
-                  <div><Pill color={STATUS_COLOR[t.status] || "var(--text2)"}>{t.status || "—"}</Pill></div>
-                  <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {t.txId && t.explorer_url ? (
-                      <a href={t.explorer_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: "var(--blue)", textDecoration: "none" }}>
-                        {t.txId.slice(0, 10)}…
-                      </a>
-                    ) : t.txId ? (
-                      `${t.txId.slice(0, 10)}…`
-                    ) : (
-                      "—"
-                    )}
-                  </div>
-                  <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text2)" }}>
-                    {timeSource ? new Date(timeSource).toLocaleTimeString(undefined, { hour12: false }) : "—"}
-                  </div>
-                </div>
-              );
-            })}
-        </div>
-      </Card>
+                return (
+                  <tr
+                    key={rowKey}
+                    data-selected={isSelected ? "true" : "false"}
+                    tabIndex={0}
+                    onClick={toggleSelect}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        toggleSelect();
+                      }
+                    }}
+                  >
+                    <th scope="row" title={t.canonical_id}>
+                      {t.canonical_id}
+                    </th>
+                    <td data-label="Provider">
+                      <Badge color="#000000" bg="var(--bg-light)" border="var(--border-light-strong)">
+                        {t.provider || "—"}
+                      </Badge>
+                    </td>
+                    <td data-label="Scheme">
+                      <Badge color={badge.color} bg="transparent" border={badge.color}>
+                        {badge.label}
+                      </Badge>
+                    </td>
+                    <td data-label="Amount" style={{ fontFamily: "var(--mono)", whiteSpace: "nowrap" }}>
+                      {formatMinorAmount(t.amount_minor, t.currency)}
+                    </td>
+                    <td data-label="Status">
+                      <Badge color={statusColors.color} bg={statusColors.bg} border={statusColors.border}>
+                        {t.status || "—"}
+                      </Badge>
+                    </td>
+                    <td data-label="Tx ID" style={{ fontFamily: "var(--mono)", fontSize: "0.75rem" }}>
+                      {t.txId && t.explorer_url ? (
+                        <a
+                          href={t.explorer_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="link-underline"
+                          style={{ color: "var(--blue)" }}
+                        >
+                          {t.txId.slice(0, 10)}…
+                        </a>
+                      ) : t.txId ? (
+                        `${t.txId.slice(0, 10)}…`
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td data-label="Time" style={{ fontFamily: "var(--mono)", fontSize: "0.75rem", color: "var(--ink-muted-light)", whiteSpace: "nowrap" }}>
+                      {timeSource ? new Date(timeSource).toLocaleTimeString(undefined, { hour12: false }) : "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+          </tbody>
+        </table>
+      </div>
 
       {selected && (
-        <Card style={{ padding: 0, overflow: "hidden" }}>
-          <div style={{ padding: "12px 18px", borderBottom: "1px solid var(--border)", background: "var(--elevated)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--accent)", letterSpacing: "1px" }}>SETTLEMENT DETAIL</span>
-            <button onClick={() => setSelected(null)} style={{ background: "transparent", border: "none", color: "var(--text2)", cursor: "pointer", fontSize: 16 }}>×</button>
+        <section className="studio-card" style={{ overflow: "hidden" }} aria-label="Settlement details">
+          <div
+            style={{
+              padding: "14px 20px",
+              borderBottom: "1px solid var(--border-light)",
+              background: "var(--bg-light-muted)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <span className="eyebrow" style={{ color: "var(--blue)" }}>
+              Settlement Detail
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelected(null)}
+              aria-label="Close settlement detail"
+              className="studio-pill studio-pill--ghost-light"
+              style={{ minHeight: 30, padding: "0 12px", fontSize: "0.75rem" }}
+            >
+              Close ×
+            </button>
           </div>
-          <div style={{ padding: 20, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 20 }}>
+          <div
+            style={{
+              padding: 22,
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+              gap: 24,
+            }}
+          >
             <div>
-              <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px", marginBottom: 12 }}>APC-2 FIELDS</div>
+              <div className="eyebrow" style={{ fontSize: "0.68rem", marginBottom: 12 }}>
+                APC-2 Fields
+              </div>
               {[
                 ["canonical_id", selected.canonical_id],
                 ["payment_id", selected.payment_id],
@@ -234,35 +356,68 @@ function TxnsTab({ stats }) {
                 ["scheme", schemeBadge(selected.scheme_id).label],
                 ["oracle_key_id", selected.oracle_key_id ? `${String(selected.oracle_key_id).slice(0, 18)}…` : "—"],
               ].map(([k, v]) => (
-                <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--border2)", gap: 12 }}>
-                  <span style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 11 }}>{k}</span>
-                  <span style={{ color: "var(--text)", fontFamily: "var(--mono)", fontSize: 11, textAlign: "right", overflow: "hidden", textOverflow: "ellipsis" }}>{v}</span>
+                <div
+                  key={k}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    padding: "7px 0",
+                    borderBottom: "1px solid var(--border-light)",
+                    gap: 12,
+                    fontFamily: "var(--mono)",
+                    fontSize: "0.75rem",
+                  }}
+                >
+                  <span style={{ color: "var(--ink-muted-light)" }}>{k}</span>
+                  <span style={{ textAlign: "right", overflow: "hidden", textOverflow: "ellipsis" }}>{v}</span>
                 </div>
               ))}
             </div>
+
             <div>
-              <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px", marginBottom: 12 }}>ON-CHAIN DATA</div>
+              <div className="eyebrow" style={{ fontSize: "0.68rem", marginBottom: 12 }}>
+                On-Chain Data
+              </div>
               {[
                 ["status", selected.status || "—"],
                 ["txId", selected.txId || "—"],
                 ["confirmed_at", selected.confirmed_at ? new Date(selected.confirmed_at).toLocaleString() : "—"],
                 ["network", networkLabel],
               ].map(([k, v]) => (
-                <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--border2)", gap: 12 }}>
-                  <span style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 11 }}>{k}</span>
-                  <span style={{ color: "var(--text)", fontFamily: "var(--mono)", fontSize: 11, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", textAlign: "right" }}>{v}</span>
+                <div
+                  key={k}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    padding: "7px 0",
+                    borderBottom: "1px solid var(--border-light)",
+                    gap: 12,
+                    fontFamily: "var(--mono)",
+                    fontSize: "0.75rem",
+                  }}
+                >
+                  <span style={{ color: "var(--ink-muted-light)" }}>{k}</span>
+                  <span style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", textAlign: "right" }}>
+                    {v}
+                  </span>
                 </div>
               ))}
               {selected.explorer_url && (
-                <div style={{ marginTop: 14 }}>
-                  <a href={selected.explorer_url} target="_blank" rel="noreferrer" style={{ display: "block", padding: "9px 0", background: "var(--accent-dim)", border: "1px solid var(--border)", borderRadius: "var(--r)", fontFamily: "var(--mono)", fontSize: 12, color: "var(--accent)", textDecoration: "none", textAlign: "center" }}>
+                <div style={{ marginTop: 16 }}>
+                  <a
+                    href={selected.explorer_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="studio-pill studio-pill--cobalt"
+                    style={{ width: "100%" }}
+                  >
                     View on Lora Explorer ↗
                   </a>
                 </div>
               )}
             </div>
           </div>
-        </Card>
+        </section>
       )}
     </div>
   );
@@ -291,7 +446,7 @@ function ExplorerTab({ stats }) {
         try {
           credential = JSON.parse(input);
         } catch {
-          setError("Invalid JSON — check the pasted APC-2 credential block");
+          setError("Invalid JSON — check the pasted APC-2 credential block.");
           setLoading(false);
           return;
         }
@@ -317,45 +472,75 @@ function ExplorerTab({ stats }) {
   const resolvedTxId = result?.txId || (!isJsonInput ? inputVal.trim() : "");
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 820 }}>
-      <Card style={{ padding: 24 }}>
-        <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px", marginBottom: 16 }}>
-          ENTER TXID OR PASTE APC-2 JSON CREDENTIAL
+    <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 900 }}>
+      <section className="studio-card" style={{ padding: 24 }}>
+        <div className="eyebrow" style={{ marginBottom: 14 }}>
+          Enter TxID or Paste APC-2 JSON Credential
         </div>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}>
           <textarea
+            aria-label="Algorand transaction ID or APC-2 JSON credential"
             value={inputVal}
             onChange={(e) => setInputVal(e.target.value)}
             placeholder={"TXID (52-char Algorand transaction ID)\n\n— or —\n\nPaste an APC-2 JSON credential here to verify offline"}
             rows={4}
-            style={{ flex: 1, minWidth: 260, padding: "11px 16px", background: "var(--elevated)", border: "1px solid var(--border)", borderRadius: "var(--r)", color: "var(--text)", fontFamily: "var(--mono)", fontSize: 12, outline: "none", resize: "vertical", lineHeight: 1.6 }}
+            className="studio-input"
+            style={{ flex: 1, minWidth: 260, resize: "vertical", lineHeight: 1.6, background: "var(--bg-light)" }}
           />
           <button
+            type="button"
             onClick={verify}
             disabled={loading || !inputVal.trim()}
-            style={{ padding: "11px 24px", background: "var(--accent)", color: "#040810", border: "none", borderRadius: "var(--r)", fontFamily: "var(--sans)", fontWeight: 700, fontSize: 13, cursor: loading ? "default" : "pointer", opacity: loading || !inputVal.trim() ? 0.6 : 1, alignSelf: "flex-start" }}
+            className="studio-pill studio-pill--cobalt"
+            style={{ minHeight: 44 }}
           >
             {loading ? "Verifying…" : "Verify Proof"}
           </button>
         </div>
-        {error && <div style={{ marginTop: 12, color: "var(--red)", fontFamily: "var(--mono)", fontSize: 12 }}>{error}</div>}
-      </Card>
+        {error && (
+          <div role="alert" style={{ marginTop: 12, color: "var(--err-ink)", fontFamily: "var(--mono)", fontSize: "0.78rem" }}>
+            {error}
+          </div>
+        )}
+      </section>
 
       {result && (
-        <Card style={{ overflow: "hidden" }}>
-          <div style={{ padding: "14px 20px", background: result.valid ? "var(--accent-dim)" : "rgba(248,113,113,.05)", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 12 }}>
-            <div style={{ width: 32, height: 32, borderRadius: "50%", background: result.valid ? "var(--accent)" : "var(--red)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-              <span style={{ color: "#040810", fontWeight: 700, fontSize: 14 }}>{result.valid ? "✓" : "✗"}</span>
+        <section className="studio-card" style={{ overflow: "hidden" }}>
+          <div
+            style={{
+              padding: "16px 22px",
+              background: result.valid ? "var(--ok-bg)" : "var(--err-bg)",
+              borderBottom: "1px solid var(--border-light)",
+              display: "flex",
+              alignItems: "center",
+              gap: 14,
+            }}
+          >
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: "50%",
+                background: result.valid ? "var(--ok-ink)" : "var(--err-ink)",
+                color: "#ffffff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontWeight: 700,
+                flexShrink: 0,
+              }}
+            >
+              {result.valid ? "✓" : "✗"}
             </div>
             <div>
-              <div style={{ fontWeight: 700, fontSize: 14, color: result.valid ? "var(--accent)" : "var(--red)" }}>
+              <div style={{ fontWeight: 600, fontSize: "0.95rem", color: result.valid ? "var(--ok-ink)" : "var(--err-ink)" }}>
                 {result.valid
                   ? isJsonInput
                     ? "Credential Valid — Verified Off-Chain"
                     : "Proof Valid — ARC-28 PaymentVerifiedV2 Verified On-Chain"
                   : "Verification Failed"}
               </div>
-              <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 11, marginTop: 2 }}>
+              <div style={{ color: "var(--ink-muted-light)", fontFamily: "var(--mono)", fontSize: "0.75rem", marginTop: 2 }}>
                 {result.valid
                   ? `${badge.label}${record?.oracle_key_id ? ` · key ${String(record.oracle_key_id).slice(0, 14)}…` : ""}`
                   : result.reason || "Invalid proof or credential"}
@@ -364,10 +549,17 @@ function ExplorerTab({ stats }) {
           </div>
 
           {record && (
-            <div style={{ padding: 20, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 20 }}>
+            <div
+              style={{
+                padding: 22,
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                gap: 24,
+              }}
+            >
               <div>
-                <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px", marginBottom: 12 }}>
-                  {result.event ? "ARC-28 EVENT FIELDS" : "APC-2 CREDENTIAL FIELDS"}
+                <div className="eyebrow" style={{ fontSize: "0.68rem", marginBottom: 12 }}>
+                  {result.event ? "ARC-28 Event Fields" : "APC-2 Credential Fields"}
                 </div>
                 {[
                   ["canonical_id", record.canonical_id || "—"],
@@ -376,17 +568,29 @@ function ExplorerTab({ stats }) {
                   ["currency", record.currency || "—"],
                   ["scheme", badge.label],
                 ].map(([k, v]) => (
-                  <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--border2)", gap: 12 }}>
-                    <span style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 11 }}>{k}</span>
-                    <span style={{ color: k === "canonical_id" ? "var(--accent)" : "var(--text)", fontFamily: "var(--mono)", fontSize: 11, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", textAlign: "right" }}>
+                  <div
+                    key={k}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      padding: "7px 0",
+                      borderBottom: "1px solid var(--border-light)",
+                      gap: 12,
+                      fontFamily: "var(--mono)",
+                      fontSize: "0.75rem",
+                    }}
+                  >
+                    <span style={{ color: "var(--ink-muted-light)" }}>{k}</span>
+                    <span style={{ color: k === "canonical_id" ? "var(--blue)" : "#000000", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", textAlign: "right" }}>
                       {v}
                     </span>
                   </div>
                 ))}
               </div>
+
               <div>
-                <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px", marginBottom: 12 }}>
-                  CRYPTOGRAPHIC METADATA
+                <div className="eyebrow" style={{ fontSize: "0.68rem", marginBottom: 12 }}>
+                  Cryptographic Metadata
                 </div>
                 {[
                   ["oracle_key_id", record.oracle_key_id ? `${String(record.oracle_key_id).slice(0, 20)}…` : "—"],
@@ -395,19 +599,31 @@ function ExplorerTab({ stats }) {
                   ["expires_at", record.expires_at ? new Date(Number(record.expires_at) * 1000).toLocaleString() : "—"],
                   ["signer_bitmask", record.signer_bitmask !== undefined ? String(record.signer_bitmask) : "0"],
                 ].map(([k, v]) => (
-                  <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--border2)", gap: 12 }}>
-                    <span style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 11 }}>{k}</span>
-                    <span style={{ color: "var(--text)", fontFamily: "var(--mono)", fontSize: 11 }}>{v}</span>
+                  <div
+                    key={k}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      padding: "7px 0",
+                      borderBottom: "1px solid var(--border-light)",
+                      gap: 12,
+                      fontFamily: "var(--mono)",
+                      fontSize: "0.75rem",
+                    }}
+                  >
+                    <span style={{ color: "var(--ink-muted-light)" }}>{k}</span>
+                    <span>{v}</span>
                   </div>
                 ))}
 
                 {!isJsonInput && resolvedTxId && explorerBase && (
-                  <div style={{ marginTop: 14 }}>
+                  <div style={{ marginTop: 16 }}>
                     <a
                       href={`${explorerBase}/transaction/${encodeURIComponent(resolvedTxId)}`}
                       target="_blank"
                       rel="noreferrer"
-                      style={{ display: "block", padding: "9px 0", background: "var(--accent-dim)", border: "1px solid var(--border)", borderRadius: "var(--r)", color: "var(--accent)", fontFamily: "var(--mono)", fontSize: 12, textDecoration: "none", textAlign: "center" }}
+                      className="studio-pill studio-pill--black"
+                      style={{ width: "100%" }}
                     >
                       View on Lora ↗
                     </a>
@@ -416,14 +632,14 @@ function ExplorerTab({ stats }) {
               </div>
             </div>
           )}
-        </Card>
+        </section>
       )}
     </div>
   );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  TAB 3 — Isolated Admin Logs (runtime operator URL + short-lived session token)
+//  TAB 3 — Isolated Admin Logs (runtime operator URL + memory-only Bearer token)
 // ─────────────────────────────────────────────────────────────────────────────
 function LogsTab() {
   const [adminUrl, setAdminUrl] = useState("");
@@ -525,95 +741,195 @@ function LogsTab() {
     }
   };
 
-  const levelColor = { info: "var(--text2)", warn: "var(--amber)", error: "var(--red)", system: "var(--blue)" };
+  const levelColor = { info: "#f0f1fa", warn: "#fbbf24", error: "#ff7b72", system: "#6ee7ff" };
   const visible = logs.filter((l) => {
     if (!filter) return true;
     return JSON.stringify(l).toLowerCase().includes(filter.toLowerCase());
   });
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14, height: "calc(100vh - 180px)" }}>
-      <Card style={{ padding: 16 }}>
-        <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px", marginBottom: 10 }}>
-          ISOLATED ADMIN EVENT STREAM (MEMORY-ONLY SESSION TOKEN)
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <section className="studio-card" style={{ padding: 20 }}>
+        <div className="eyebrow" style={{ marginBottom: 12 }}>
+          Isolated Admin Event Stream (Memory-Only Session Token)
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           <input
+            aria-label="Isolated admin stream URL"
             value={adminUrl}
             onChange={(e) => setAdminUrl(e.target.value)}
             placeholder="http://127.0.0.1:5001/admin/events"
-            style={{ flex: 1, minWidth: 220, padding: "8px 12px", background: "var(--elevated)", border: "1px solid var(--border)", borderRadius: "var(--r)", color: "var(--text)", fontFamily: "var(--mono)", fontSize: 11, outline: "none" }}
+            className="studio-input"
+            style={{ flex: 1, minWidth: 220 }}
           />
           <input
+            aria-label="Short-lived Bearer session token"
             type="password"
             autoComplete="off"
             spellCheck={false}
             value={sessionToken}
             onChange={(e) => setSessionToken(e.target.value)}
             placeholder="Short-lived session token (cleared on unmount)"
-            style={{ flex: 1, minWidth: 220, padding: "8px 12px", background: "var(--elevated)", border: "1px solid var(--border)", borderRadius: "var(--r)", color: "var(--text)", fontFamily: "var(--mono)", fontSize: 11, outline: "none" }}
+            className="studio-input"
+            style={{ flex: 1, minWidth: 220 }}
           />
           {status === "connected" || status === "connecting" ? (
-            <button onClick={disconnect} style={{ padding: "8px 16px", background: "transparent", color: "var(--red)", border: "1px solid rgba(248,113,113,.35)", borderRadius: "var(--r)", fontFamily: "var(--mono)", fontSize: 11, cursor: "pointer" }}>
+            <button
+              type="button"
+              onClick={disconnect}
+              className="studio-pill studio-pill--danger"
+              style={{ minHeight: 44 }}
+            >
               Disconnect
             </button>
           ) : (
-            <button onClick={connect} disabled={!adminUrl.trim() || !sessionToken.trim()} style={{ padding: "8px 16px", background: "var(--accent)", color: "#040810", border: "none", borderRadius: "var(--r)", fontFamily: "var(--mono)", fontSize: 11, fontWeight: 700, cursor: "pointer", opacity: !adminUrl.trim() || !sessionToken.trim() ? 0.55 : 1 }}>
+            <button
+              type="button"
+              onClick={connect}
+              disabled={!adminUrl.trim() || !sessionToken.trim()}
+              className="studio-pill studio-pill--cobalt"
+              style={{ minHeight: 44 }}
+            >
               Connect
             </button>
           )}
         </div>
-        {errMsg && <div style={{ marginTop: 8, color: "var(--red)", fontFamily: "var(--mono)", fontSize: 11 }}>{errMsg}</div>}
-      </Card>
+        {errMsg && (
+          <div role="alert" style={{ marginTop: 10, color: "var(--err-ink)", fontFamily: "var(--mono)", fontSize: "0.75rem" }}>
+            {errMsg}
+          </div>
+        )}
+      </section>
 
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-          <div style={{ width: 7, height: 7, borderRadius: "50%", background: status === "connected" ? "var(--accent)" : status === "connecting" ? "var(--amber)" : status === "disconnected" ? "var(--red)" : "var(--text3)", animation: status === "connected" ? "pulse 2s infinite" : "none" }} />
-          <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text2)" }}>{status}</span>
-        </div>
+        <Badge
+          color={
+            status === "connected"
+              ? "var(--ok-ink)"
+              : status === "connecting"
+                ? "var(--warn-ink)"
+                : status === "disconnected"
+                  ? "var(--err-ink)"
+                  : "var(--ink-muted-light)"
+          }
+          bg={
+            status === "connected"
+              ? "var(--ok-bg)"
+              : status === "connecting"
+                ? "var(--warn-bg)"
+                : status === "disconnected"
+                  ? "var(--err-bg)"
+                  : "#ffffff"
+          }
+          border="var(--border-light-strong)"
+        >
+          ● {status}
+        </Badge>
         <input
+          aria-label="Filter log stream"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter logs…"
-          style={{ flex: 1, minWidth: 180, padding: "8px 13px", background: "var(--elevated)", border: "1px solid var(--border)", borderRadius: "var(--r)", color: "var(--text)", fontFamily: "var(--mono)", fontSize: 11, outline: "none" }}
+          className="studio-input"
+          style={{ flex: 1, minWidth: 180, background: "#ffffff" }}
         />
-        <button onClick={() => setPaused((p) => !p)} style={{ padding: "8px 16px", background: paused ? "var(--accent-dim)" : "var(--elevated)", color: paused ? "var(--accent)" : "var(--text2)", border: `1px solid ${paused ? "var(--border)" : "var(--border2)"}`, borderRadius: "var(--r)", fontFamily: "var(--mono)", fontSize: 11, cursor: "pointer" }}>
+        <button
+          type="button"
+          onClick={() => setPaused((p) => !p)}
+          className={paused ? "studio-pill studio-pill--cobalt" : "studio-pill studio-pill--ghost-light"}
+          style={{ minHeight: 44 }}
+        >
           {paused ? "▶ Resume" : "⏸ Pause"}
         </button>
-        <button onClick={() => setLogs([])} style={{ padding: "8px 14px", background: "transparent", color: "var(--text2)", border: "1px solid var(--border2)", borderRadius: "var(--r)", fontFamily: "var(--mono)", fontSize: 11, cursor: "pointer" }}>
+        <button
+          type="button"
+          onClick={() => setLogs([])}
+          className="studio-pill studio-pill--ghost-light"
+          style={{ minHeight: 44 }}
+        >
           Clear
         </button>
-        <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text2)" }}>{visible.length} entries</span>
+        <span style={{ fontFamily: "var(--mono)", fontSize: "0.75rem", color: "var(--ink-muted-light)" }}>
+          {visible.length} entries
+        </span>
       </div>
 
-      <Card style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }}>
-        <div style={{ padding: "8px 16px", borderBottom: "1px solid var(--border)", background: "var(--elevated)", display: "flex", gap: 7, alignItems: "center" }}>
-          {["#EF4444", "#FBBF24", "#00E5A0"].map((c, i) => (
-            <div key={i} style={{ width: 10, height: 10, borderRadius: "50%", background: c, opacity: 0.6 }} />
-          ))}
-          <span style={{ marginLeft: 8, fontFamily: "var(--mono)", fontSize: 11, color: "var(--text2)" }}>
+      {/* Crisp #000 Obsidian Terminal Card */}
+      <section
+        className="studio-card--obsidian"
+        data-theme="dark"
+        aria-label="Admin log stream terminal"
+        style={{ display: "flex", flexDirection: "column", minHeight: 380, maxHeight: "60vh", overflow: "hidden" }}
+      >
+        <div
+          style={{
+            padding: "12px 18px",
+            borderBottom: "1px solid var(--border-dark)",
+            background: "var(--bg-dark-surface)",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <span style={{ fontFamily: "var(--mono)", fontSize: "0.72rem", color: "#ffffff" }}>
             adminApp — redacted log stream
+          </span>
+          <span style={{ fontFamily: "var(--mono)", fontSize: "0.68rem", color: "var(--lime)" }}>
+            MEMORY-ONLY
           </span>
         </div>
 
-        <div ref={logRef} style={{ flex: 1, overflowY: "auto", padding: "10px 16px", fontFamily: "var(--mono)", fontSize: 11, lineHeight: 1.85 }}>
+        <div
+          ref={logRef}
+          style={{
+            flex: 1,
+            overflowY: "auto",
+            padding: "14px 18px",
+            fontFamily: "var(--mono)",
+            fontSize: "0.75rem",
+            lineHeight: 1.8,
+          }}
+        >
           {visible.length === 0 && (
-            <div style={{ color: "var(--text3)", padding: "20px 0" }}>
-              Enter your private adminApp stream URL and short-lived session token above, then click Connect. Public unauthenticated /events is disabled in v2.0.
+            <div style={{ color: "var(--ink-muted-dark)", padding: "20px 0" }}>
+              Enter your private adminApp stream URL and short-lived session token above, then click
+              Connect. Public unauthenticated /events is disabled in v2.0.
             </div>
           )}
           {visible.map((l, i) => (
-            <div key={i} style={{ display: "flex", gap: 10, borderBottom: "1px solid var(--border2)", padding: "2px 0" }}>
-              <span style={{ color: "var(--text3)", flexShrink: 0 }}>{String(l.ts || l.time || "").slice(11, 19) || "--:--:--"}</span>
-              <span style={{ color: levelColor[l.level] || "var(--text2)", flexShrink: 0, width: 42 }}>{String(l.level || "INFO").toUpperCase().slice(0, 4)}</span>
-              <span style={{ color: l.level === "error" ? "var(--red)" : l.level === "warn" ? "var(--amber)" : "var(--text2)", flex: 1 }}>
+            <div
+              key={i}
+              style={{
+                display: "flex",
+                gap: 10,
+                borderBottom: "1px solid var(--border-dark)",
+                padding: "4px 0",
+              }}
+            >
+              <span style={{ color: "var(--ink-muted-dark)", flexShrink: 0 }}>
+                {String(l.ts || l.time || "").slice(11, 19) || "--:--:--"}
+              </span>
+              <span
+                style={{
+                  color: levelColor[l.level] || "var(--ink-muted-dark)",
+                  flexShrink: 0,
+                  width: 44,
+                }}
+              >
+                {String(l.level || "INFO").toUpperCase().slice(0, 4)}
+              </span>
+              <span style={{ color: levelColor[l.level] || "#f0f1fa", flex: 1, wordBreak: "break-word" }}>
                 {l.msg || l.message || JSON.stringify(l)}
               </span>
-              {l.requestId && <span style={{ color: "var(--text3)", flexShrink: 0, fontSize: 10 }}>{String(l.requestId).slice(0, 8)}</span>}
+              {l.requestId && (
+                <span style={{ color: "var(--cyan-ribbon)", flexShrink: 0, fontSize: "0.68rem" }}>
+                  {String(l.requestId).slice(0, 8)}
+                </span>
+              )}
             </div>
           ))}
         </div>
-      </Card>
+      </section>
     </div>
   );
 }
@@ -678,57 +994,111 @@ if (!check.valid) {
 
 function SDKTab() {
   const [lang, setLang] = useState("node");
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = () => {
+    navigator.clipboard?.writeText(SDK_SNIPPETS[lang]).catch(() => {});
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 820 }}>
-      <Card style={{ padding: 24 }}>
-        <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px", marginBottom: 14 }}>INSTALL</div>
-        <div style={{ display: "flex", alignItems: "center", gap: 16, background: "var(--elevated)", border: "1px solid var(--border)", borderRadius: "var(--r)", padding: "13px 18px", fontFamily: "var(--mono)", fontSize: 14 }}>
-          <span style={{ color: "var(--accent)" }}>$</span>
-          <span style={{ color: "var(--text)" }}>npm install @algopayoracle/oracle-sdk</span>
+    <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 900 }}>
+      <section className="studio-card" style={{ padding: 24 }}>
+        <div className="eyebrow" style={{ marginBottom: 12 }}>
+          Install Package
         </div>
-        <div style={{ marginTop: 12, display: "flex", gap: 12, flexWrap: "wrap" }}>
-          {[["Node ≥20", "✓"], ["TypeScript", "✓"], ["APC-2 / Falcon-1024", "✓"], ["Browser /verify", "✓"], ["MIT License", "✓"]].map(([l, v]) => (
-            <div key={l} style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 11 }}>
-              <span style={{ color: "var(--accent)" }}>{v}</span>{l}
-            </div>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            background: "var(--bg-light)",
+            border: "1px solid var(--border-light-strong)",
+            borderRadius: "var(--radius-input)",
+            padding: "13px 18px",
+            fontFamily: "var(--mono)",
+            fontSize: "0.875rem",
+          }}
+        >
+          <span style={{ color: "var(--blue)" }}>$</span>
+          <span style={{ color: "#000000" }}>npm install @algopayoracle/oracle-sdk</span>
+        </div>
+        <div style={{ marginTop: 14, display: "flex", gap: 14, flexWrap: "wrap", fontFamily: "var(--mono)", fontSize: "0.75rem", color: "var(--ink-muted-light)" }}>
+          {["Node ≥20", "TypeScript", "APC-2 / Falcon-1024", "Browser /verify", "MIT License"].map((item) => (
+            <span key={item}>
+              <span style={{ color: "var(--ok-ink)" }}>✓</span> {item}
+            </span>
           ))}
         </div>
-      </Card>
+      </section>
 
-      <Card style={{ overflow: "hidden" }}>
-        <div style={{ display: "flex", borderBottom: "1px solid var(--border)", overflowX: "auto" }}>
-          {[["node", "Falcon-1024"], ["razorpay", "Webhook + BullMQ"], ["verify", "Browser /verify"]].map(([k, l]) => (
-            <button
-              key={k}
-              onClick={() => setLang(k)}
-              style={{
-                padding: "10px 20px",
-                border: "none",
-                borderRight: "1px solid var(--border)",
-                background: lang === k ? "var(--elevated)" : "transparent",
-                color: lang === k ? "var(--accent)" : "var(--text2)",
-                fontFamily: "var(--mono)",
-                fontSize: 12,
-                cursor: "pointer",
-                borderBottom: lang === k ? "2px solid var(--accent)" : "2px solid transparent",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {l}
-            </button>
-          ))}
+      <section className="studio-card--obsidian" data-theme="dark" style={{ overflow: "hidden" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            borderBottom: "1px solid var(--border-dark)",
+            background: "var(--bg-dark-surface)",
+            padding: "0 14px",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", overflowX: "auto" }}>
+            {[
+              ["node", "Falcon-1024"],
+              ["razorpay", "Webhook + BullMQ"],
+              ["verify", "Browser /verify"],
+            ].map(([k, l]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setLang(k)}
+                style={{
+                  padding: "12px 16px",
+                  border: 0,
+                  borderBlockEnd: lang === k ? "2px solid var(--lime)" : "2px solid transparent",
+                  background: "transparent",
+                  color: lang === k ? "var(--lime)" : "var(--ink-muted-dark)",
+                  fontFamily: "var(--mono)",
+                  fontSize: "0.78rem",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="studio-pill studio-pill--ghost-dark"
+            style={{ minHeight: 30, padding: "0 12px", fontSize: "0.68rem" }}
+          >
+            <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+          </button>
         </div>
-        <div style={{ padding: "18px 20px", background: "var(--bg)", overflowX: "auto" }}>
-          <pre style={{ fontFamily: "var(--mono)", fontSize: 12, lineHeight: 1.75, color: "var(--text2)", margin: 0 }}>
+        <div style={{ padding: "20px 22px", overflowX: "auto" }}>
+          <pre
+            style={{
+              fontFamily: "var(--mono)",
+              fontSize: "0.8rem",
+              lineHeight: 1.75,
+              color: "#f0f1fa",
+              margin: 0,
+            }}
+          >
             {SDK_SNIPPETS[lang]}
           </pre>
         </div>
-      </Card>
+      </section>
 
-      <Card style={{ padding: 24 }}>
-        <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px", marginBottom: 14 }}>
-          PRODUCTION ENV VARS (BACKEND)
+      <section className="studio-card" style={{ padding: 24 }}>
+        <div className="eyebrow" style={{ marginBottom: 14 }}>
+          Production Env Vars (Backend)
         </div>
         {[
           ["REDIS_URL", "production", "BullMQ queue & Algorand order-event Pub/Sub"],
@@ -739,126 +1109,202 @@ function SDKTab() {
           ["ALLOWED_ORIGINS", "production", "CORS origin allowlist"],
           ["ADMIN_PORT", "optional", "Isolated operational adminApp port (default: 5001)"],
         ].map(([k, badge, desc]) => (
-          <div key={k} style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 0", borderBottom: "1px solid var(--border2)", flexWrap: "wrap" }}>
-            <code style={{ color: "var(--accent)", fontFamily: "var(--mono)", fontSize: 12, width: 220, flexShrink: 0 }}>{k}</code>
-            <Pill color={badge === "required" ? "var(--red)" : badge === "production" ? "var(--amber)" : "var(--text2)"}>{badge}</Pill>
-            <span style={{ color: "var(--text2)", fontSize: 12 }}>{desc}</span>
+          <div
+            key={k}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              padding: "10px 0",
+              borderBottom: "1px solid var(--border-light)",
+              flexWrap: "wrap",
+            }}
+          >
+            <code style={{ color: "var(--blue)", fontFamily: "var(--mono)", fontSize: "0.78rem", minWidth: 210 }}>
+              {k}
+            </code>
+            <Badge
+              color={
+                badge === "required"
+                  ? "var(--err-ink)"
+                  : badge === "production"
+                    ? "var(--warn-ink)"
+                    : "var(--ink-muted-light)"
+              }
+              bg={
+                badge === "required"
+                  ? "var(--err-bg)"
+                  : badge === "production"
+                    ? "var(--warn-bg)"
+                    : "var(--bg-light)"
+              }
+              border={
+                badge === "required"
+                  ? "var(--err-border)"
+                  : badge === "production"
+                    ? "var(--warn-border)"
+                    : "var(--border-light)"
+              }
+            >
+              {badge}
+            </Badge>
+            <span style={{ color: "var(--ink-muted-light)", fontSize: "0.875rem" }}>{desc}</span>
           </div>
         ))}
-      </Card>
+      </section>
     </div>
   );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  ROOT
+//  ROOT — Accessible ARIA tablist (single row, arrow keys, forced-colors safe)
 // ─────────────────────────────────────────────────────────────────────────────
 export default function DashboardPage() {
   const [tab, setTab] = useState("txns");
   const [stats, setStats] = useState(null);
+  const tabRefs = useRef({});
 
   useEffect(() => {
-    fetch(`${API}/dashboard/stats`).then((r) => r.json()).then(setStats).catch(() => {});
+    fetch(`${API}/dashboard/stats`)
+      .then((r) => r.json())
+      .then(setStats)
+      .catch(() => {});
     const id = setInterval(() => {
-      fetch(`${API}/dashboard/stats`).then((r) => r.json()).then(setStats).catch(() => {});
+      fetch(`${API}/dashboard/stats`)
+        .then((r) => r.json())
+        .then(setStats)
+        .catch(() => {});
     }, 30000);
     return () => clearInterval(id);
   }, []);
 
-  return (
-    <div style={{ paddingTop: 56, minHeight: "100vh" }}>
-      <nav className="dash-mobile-tabs" aria-label="Dashboard sections">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            style={{
-              padding: "7px 12px",
-              background: tab === t.id ? "var(--accent-dim)" : "transparent",
-              color: tab === t.id ? "var(--accent)" : "var(--text2)",
-              border: "1px solid " + (tab === t.id ? "var(--border)" : "var(--border2)"),
-              borderRadius: "var(--r)",
-              fontFamily: "var(--mono)",
-              fontSize: 11,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              flexShrink: 0,
-              transition: "all .15s",
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
+  const selectTab = (nextId, moveFocus = false) => {
+    setTab(nextId);
+    const el = tabRefs.current[nextId];
+    if (el) {
+      el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      if (moveFocus) el.focus();
+    }
+  };
 
-      <div className="dash-grid" style={{ display: "grid", gridTemplateColumns: "200px 1fr", minHeight: "calc(100vh - 56px)" }}>
-        <div className="dash-sidebar" style={{ borderRight: "1px solid var(--border)", background: "var(--surface)", padding: "24px 0" }}>
-          <div style={{ padding: "0 16px 20px", borderBottom: "1px solid var(--border)", marginBottom: 12 }}>
-            <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 9, letterSpacing: "1.5px", marginBottom: 10 }}>
-              DEVELOPER DASHBOARD
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-              <div style={{ width: 7, height: 7, borderRadius: "50%", background: stats ? "var(--accent)" : "var(--text3)", animation: stats ? "pulse 2s infinite" : "none" }} />
-              <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text2)" }}>
-                {stats ? formatNetworkLabel(stats.network) : "Connecting…"}
-              </span>
-            </div>
+  const handleTabKeyDown = (e, idx) => {
+    let nextIdx;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % TABS.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + TABS.length) % TABS.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = TABS.length - 1;
+    else return;
+
+    e.preventDefault();
+    selectTab(TABS[nextIdx].id, true);
+  };
+
+  const networkLabel = stats?.network ? formatNetworkLabel(stats.network) : "Connecting…";
+
+  return (
+    <main
+      data-theme="light"
+      style={{
+        minHeight: "100vh",
+        background: "var(--bg-light)",
+        color: "var(--ink-dark)",
+        paddingTop: 92,
+        paddingBottom: 72,
+      }}
+    >
+      <div className="studio-container">
+        <CrosshairRail label="Developer Console" style={{ marginBottom: 18 }} />
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            gap: 20,
+            flexWrap: "wrap",
+            marginBottom: 24,
+          }}
+        >
+          <div>
+            <h1 className="display-sub" style={{ marginBottom: 6 }}>
+              Oracle Dashboard
+            </h1>
+            <p style={{ color: "var(--ink-muted-light)", fontSize: "0.9375rem" }}>
+              Inspect settlements, verify APC-2 proofs, manage registry keys, and stream isolated admin logs.
+            </p>
           </div>
 
-          <nav style={{ padding: "0 10px" }}>
-            {TABS.map((t) => (
+          <div
+            style={{
+              display: "flex",
+              gap: 14,
+              flexWrap: "wrap",
+              alignItems: "center",
+              padding: "10px 16px",
+              background: "#ffffff",
+              border: "1px solid var(--border-light)",
+              borderRadius: "var(--radius-pill)",
+              fontFamily: "var(--mono)",
+              fontSize: "0.75rem",
+            }}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span className="pill-dot pill-dot--live-light" aria-hidden="true" />
+              {networkLabel}
+            </span>
+            <span style={{ color: "var(--ink-muted-light)" }}>
+              Paused: <strong style={{ color: stats?.paused ? "var(--warn-ink)" : "#000000" }}>{stats?.paused ? "YES" : "NO"}</strong>
+            </span>
+            <span style={{ color: "var(--ink-muted-light)" }}>
+              Immutable: <strong style={{ color: stats?.immutable ? "var(--ok-ink)" : "#000000" }}>{stats?.immutable ? "YES" : "NO"}</strong>
+            </span>
+          </div>
+        </div>
+
+        {/* Accessible ARIA Tablist */}
+        <div
+          role="tablist"
+          aria-label="Dashboard sections"
+          className="tabs-bar"
+        >
+          {TABS.map((t, idx) => {
+            const isSelected = tab === t.id;
+            return (
               <button
                 key={t.id}
-                onClick={() => setTab(t.id)}
-                style={{
-                  width: "100%",
-                  padding: "9px 12px",
-                  textAlign: "left",
-                  background: tab === t.id ? "var(--accent-dim)" : "transparent",
-                  color: tab === t.id ? "var(--accent)" : "var(--text2)",
-                  border: "1px solid " + (tab === t.id ? "var(--border)" : "transparent"),
-                  borderRadius: "var(--r)",
-                  fontFamily: "var(--mono)",
-                  fontSize: 12,
-                  cursor: "pointer",
-                  marginBottom: 3,
-                  transition: "all .15s",
+                ref={(el) => {
+                  tabRefs.current[t.id] = el;
                 }}
+                id={`dash-tab-${t.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                tabIndex={isSelected ? 0 : -1}
+                onClick={() => selectTab(t.id, false)}
+                onKeyDown={(e) => handleTabKeyDown(e, idx)}
               >
                 {t.label}
               </button>
-            ))}
-          </nav>
-
-          {stats && (
-            <div style={{ padding: "20px 16px 0", borderTop: "1px solid var(--border)", marginTop: 16 }}>
-              <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 9, letterSpacing: "1.5px", marginBottom: 12 }}>
-                QUICK STATS
-              </div>
-              {[
-                ["Verified", stats.total_verified ?? "—"],
-                ["Active", stats.active_oracle_count ?? stats.oracle_count ?? "—"],
-                ["App ID", stats.app_id ? `#${stats.app_id}` : "—"],
-                ["Paused", stats.paused ? "YES" : "NO"],
-                ["Immutable", stats.immutable ? "YES" : "NO"],
-              ].map(([l, v]) => (
-                <div key={l} style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", borderBottom: "1px solid var(--border2)" }}>
-                  <span style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10 }}>{l}</span>
-                  <span style={{ color: "var(--accent)", fontFamily: "var(--mono)", fontSize: 10, fontWeight: 600 }}>{v}</span>
-                </div>
-              ))}
-            </div>
-          )}
+            );
+          })}
         </div>
 
-        <div style={{ padding: 28, overflowY: "auto" }}>
-          {tab === "txns" && <TxnsTab stats={stats} />}
-          {tab === "explorer" && <ExplorerTab stats={stats} />}
-          {tab === "oracle" && <WalletGovernancePanel stats={stats} />}
-          {tab === "logs" && <LogsTab />}
-          {tab === "sdk" && <SDKTab />}
+        {/* Active Tabpanel (styling on inner wrapper per Modern Web Guidance) */}
+        <div
+          role="tabpanel"
+          id="dash-panel"
+          aria-labelledby={`dash-tab-${tab}`}
+          tabIndex={0}
+        >
+          <div className="tab-panel-inner">
+            {tab === "txns" && <TxnsTab stats={stats} />}
+            {tab === "explorer" && <ExplorerTab stats={stats} />}
+            {tab === "oracle" && <WalletGovernancePanel stats={stats} />}
+            {tab === "logs" && <LogsTab />}
+            {tab === "sdk" && <SDKTab />}
+          </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

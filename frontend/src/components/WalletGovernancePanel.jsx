@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useWallet } from "@txnlab/use-wallet-react";
 import { AlgoPayOracleV2Client } from "@algopayoracle/oracle-sdk";
 import {
@@ -11,59 +11,25 @@ import {
 } from "../lib/algorand";
 import { formatMicroAlgo, formatNetworkLabel, schemeBadge } from "../lib/format";
 
-const Card = ({ children, style }) => (
-  <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--rl)", ...style }}>
-    {children}
-  </div>
-);
-
-const Label = ({ htmlFor, children }) => (
-  <label
-    htmlFor={htmlFor}
-    style={{ display: "block", color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px", marginBottom: 6 }}
-  >
-    {children}
-  </label>
-);
-
-const inputStyle = {
-  width: "100%",
-  padding: "9px 12px",
-  background: "var(--elevated)",
-  border: "1px solid var(--border)",
-  borderRadius: "var(--r)",
-  color: "var(--text)",
-  fontFamily: "var(--mono)",
-  fontSize: 12,
-  outline: "none",
-};
-
-const btnPrimary = (disabled) => ({
-  padding: "9px 18px",
-  background: "var(--accent)",
-  color: "#040810",
-  border: "none",
-  borderRadius: "var(--r)",
-  fontFamily: "var(--sans)",
-  fontWeight: 700,
-  fontSize: 13,
-  cursor: disabled ? "not-allowed" : "pointer",
-  opacity: disabled ? 0.55 : 1,
-  whiteSpace: "nowrap",
-});
-
-const btnOutline = (color, disabled) => ({
-  padding: "9px 16px",
-  background: "transparent",
-  color,
-  border: `1px solid ${color}55`,
-  borderRadius: "var(--r)",
-  fontFamily: "var(--mono)",
-  fontSize: 12,
-  cursor: disabled ? "not-allowed" : "pointer",
-  opacity: disabled ? 0.55 : 1,
-  whiteSpace: "nowrap",
-});
+function FieldLabel({ htmlFor, children }) {
+  return (
+    <label
+      htmlFor={htmlFor}
+      style={{
+        display: "block",
+        color: "var(--ink-muted-light)",
+        fontFamily: "var(--mono)",
+        fontSize: "0.68rem",
+        fontWeight: 500,
+        letterSpacing: "0.08em",
+        textTransform: "uppercase",
+        marginBottom: 6,
+      }}
+    >
+      {children}
+    </label>
+  );
+}
 
 function bytesToHex(bytes) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -114,15 +80,23 @@ export default function WalletGovernancePanel({ stats }) {
   // admin transfer state
   const [newAdminAddr, setNewAdminAddr] = useState("");
 
-  // lock_immutable double-confirm state
-  const [lockStep, setLockStep] = useState(0); // 0 idle, 1 awaiting confirmation
+  // lock_immutable accessible <dialog> double-confirm state
   const [lockAck, setLockAck] = useState(false);
+  const lockDialogRef = useRef(null);
 
   // withdraw_excess_mbr state
   const [withdrawReceiver, setWithdrawReceiver] = useState("");
   const [withdrawAlgo, setWithdrawAlgo] = useState("");
   const [appBalanceMicro, setAppBalanceMicro] = useState(null);
   const [appMinBalanceMicro, setAppMinBalanceMicro] = useState(null);
+
+  useEffect(() => {
+    const dlg = lockDialogRef.current;
+    if (!dlg) return;
+    const onClose = () => setLockAck(false);
+    dlg.addEventListener("close", onClose);
+    return () => dlg.removeEventListener("close", onClose);
+  }, []);
 
   const effectiveAppId = overrideAppId.trim() || (stats?.app_id ? String(stats.app_id) : "");
   const activeScheme = schemeBadge(stats?.scheme_id);
@@ -246,7 +220,7 @@ export default function WalletGovernancePanel({ stats }) {
     runGovernanceCall("lock_immutable", async () => {
       const { appClient } = getSignedClient();
       const result = await appClient.send.lockImmutable({ args: {} });
-      setLockStep(0);
+      lockDialogRef.current?.close();
       setLockAck(false);
       return `txId=${result.txIds?.[0] || "confirmed"} (irreversibly locked)`;
     });
@@ -265,9 +239,10 @@ export default function WalletGovernancePanel({ stats }) {
       const minBal = BigInt(info.minBalance);
       setAppBalanceMicro(bal);
       setAppMinBalanceMicro(minBal);
-      const maxWithdrawable = bal > minBal + EXCESS_MBR_SAFETY_BUFFER_MICROALGO
-        ? bal - minBal - EXCESS_MBR_SAFETY_BUFFER_MICROALGO
-        : 0n;
+      const maxWithdrawable =
+        bal > minBal + EXCESS_MBR_SAFETY_BUFFER_MICROALGO
+          ? bal - minBal - EXCESS_MBR_SAFETY_BUFFER_MICROALGO
+          : 0n;
       return `withdrawable up to ${formatMicroAlgo(maxWithdrawable)} (keeps ${EXCESS_MBR_SAFETY_BUFFER_DISPLAY} buffer)`;
     });
 
@@ -299,13 +274,19 @@ export default function WalletGovernancePanel({ stats }) {
   const canSign = Boolean(isReady && activeAddress && transactionSigner && effectiveAppId && !working);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 820 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 920 }}>
       {/* Read-only Oracle Status Summary */}
-      <Card style={{ padding: 24 }}>
-        <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px", marginBottom: 16 }}>
-          ORACLE STATUS (READ-ONLY)
+      <section className="studio-card" style={{ padding: 24 }}>
+        <div className="eyebrow" style={{ marginBottom: 16 }}>
+          Oracle Status (Read-Only)
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+            gap: 12,
+          }}
+        >
           {[
             ["oracle_key_id", stats?.oracle_key_id ? `${String(stats.oracle_key_id).slice(0, 20)}…` : "—"],
             ["scheme_id", stats?.scheme_id ? `${stats.scheme_id} · ${activeScheme.label}` : "—"],
@@ -316,40 +297,89 @@ export default function WalletGovernancePanel({ stats }) {
             ["paused", stats?.paused === undefined ? "—" : stats.paused ? "PAUSED" : "ACTIVE"],
             ["immutable", stats?.immutable === undefined ? "—" : stats.immutable ? "LOCKED" : "MUTABLE"],
           ].map(([k, v]) => (
-            <div key={k} style={{ padding: "12px 14px", background: "var(--elevated)", border: "1px solid var(--border2)", borderRadius: "var(--r)" }}>
-              <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "0.8px", marginBottom: 5 }}>{k}</div>
-              <div style={{ color: k === "paused" && stats?.paused ? "var(--amber)" : k === "immutable" && stats?.immutable ? "var(--accent)" : "var(--text)", fontFamily: "var(--mono)", fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <div
+              key={k}
+              style={{
+                padding: "12px 14px",
+                background: "var(--bg-light)",
+                border: "1px solid var(--border-light)",
+                borderRadius: 14,
+              }}
+            >
+              <div
+                style={{
+                  color: "var(--ink-muted-light)",
+                  fontFamily: "var(--mono)",
+                  fontSize: "0.68rem",
+                  letterSpacing: "0.06em",
+                  marginBottom: 4,
+                }}
+              >
+                {k}
+              </div>
+              <div
+                style={{
+                  color:
+                    k === "paused" && stats?.paused
+                      ? "var(--warn-ink)"
+                      : k === "immutable" && stats?.immutable
+                        ? "var(--ok-ink)"
+                        : "#000000",
+                  fontFamily: "var(--mono)",
+                  fontSize: "0.8rem",
+                  fontWeight: 500,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
                 {String(v)}
               </div>
             </div>
           ))}
         </div>
-      </Card>
+      </section>
 
       {/* Wallet Connection */}
-      <Card style={{ padding: 24 }}>
-        <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px", marginBottom: 8 }}>
-          DIRECT WALLET GOVERNANCE (ZERO SERVER ADMIN KEYS)
+      <section className="studio-card" style={{ padding: 24 }}>
+        <div className="eyebrow" style={{ marginBottom: 8 }}>
+          Direct Wallet Governance (Zero Server Admin Keys)
         </div>
-        <div style={{ color: "var(--text2)", fontSize: 12, lineHeight: 1.6, marginBottom: 16 }}>
+        <p style={{ color: "var(--ink-muted-light)", fontSize: "0.875rem", lineHeight: 1.6, marginBottom: 18 }}>
           All contract governance transactions are signed directly in your Algorand wallet via{" "}
-          <code style={{ color: "var(--accent)", fontFamily: "var(--mono)", fontSize: 11 }}>@txnlab/use-wallet-react</code>.
-          No admin private keys or API secrets are stored on the backend or frontend.
-        </div>
+          <code style={{ color: "var(--blue)", fontFamily: "var(--mono)", fontSize: "0.8125rem" }}>
+            @txnlab/use-wallet-react
+          </code>
+          . No admin private keys or API secrets are stored on the backend or frontend.
+        </p>
 
         {!isReady ? (
-          <div style={{ fontFamily: "var(--mono)", fontSize: 12, color: "var(--text2)" }}>
+          <div style={{ fontFamily: "var(--mono)", fontSize: "0.8125rem", color: "var(--ink-muted-light)" }}>
             Initializing wallet providers…
           </div>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
               {activeAddress ? (
                 <>
-                  <span style={{ padding: "7px 12px", background: "var(--accent-dim)", border: "1px solid var(--border)", borderRadius: "var(--r)", fontFamily: "var(--mono)", fontSize: 12, color: "var(--accent)" }}>
-                    {activeWallet?.metadata?.name || "Wallet"}: {activeAddress.slice(0, 8)}…{activeAddress.slice(-6)}
+                  <span
+                    className="status-badge"
+                    style={{
+                      padding: "8px 14px",
+                      background: "var(--ok-bg)",
+                      borderColor: "var(--ok-border)",
+                      color: "var(--ok-ink)",
+                      fontSize: "0.78rem",
+                    }}
+                  >
+                    ● {activeWallet?.metadata?.name || "Wallet"}: {activeAddress.slice(0, 8)}…{activeAddress.slice(-6)}
                   </span>
-                  <button onClick={() => activeWallet?.disconnect()} style={btnOutline("var(--red)", working)}>
+                  <button
+                    type="button"
+                    onClick={() => activeWallet?.disconnect()}
+                    disabled={working}
+                    className="studio-pill studio-pill--danger"
+                  >
                     Disconnect
                   </button>
                 </>
@@ -357,8 +387,14 @@ export default function WalletGovernancePanel({ stats }) {
                 wallets.map((wallet) => (
                   <button
                     key={wallet.id}
-                    onClick={() => wallet.connect().catch((e) => setFeedback({ type: "err", text: e?.message || "Wallet connect failed" }))}
-                    style={btnOutline("var(--accent)", working)}
+                    type="button"
+                    disabled={working}
+                    onClick={() =>
+                      wallet
+                        .connect()
+                        .catch((e) => setFeedback({ type: "err", text: e?.message || "Wallet connect failed" }))
+                    }
+                    className="studio-pill studio-pill--black"
                   >
                     Connect {wallet.metadata?.name || wallet.id}
                   </button>
@@ -366,14 +402,14 @@ export default function WalletGovernancePanel({ stats }) {
               )}
             </div>
 
-            <div style={{ maxWidth: 260 }}>
-              <Label htmlFor="gov-app-id">CONTRACT APP ID</Label>
+            <div style={{ maxWidth: 280 }}>
+              <FieldLabel htmlFor="gov-app-id">Contract App ID</FieldLabel>
               <input
                 id="gov-app-id"
                 value={overrideAppId}
                 onChange={(e) => setOverrideAppId(e.target.value)}
                 placeholder={stats?.app_id ? String(stats.app_id) : "Enter AlgoPayOracleV2 App ID"}
-                style={inputStyle}
+                className="studio-input"
               />
             </div>
           </div>
@@ -381,37 +417,46 @@ export default function WalletGovernancePanel({ stats }) {
 
         {feedback && (
           <div
+            role={feedback.type === "err" ? "alert" : "status"}
             style={{
-              marginTop: 14,
-              padding: "10px 14px",
-              borderRadius: "var(--r)",
+              marginTop: 16,
+              padding: "12px 16px",
+              borderRadius: 14,
               fontFamily: "var(--mono)",
-              fontSize: 12,
-              background: feedback.type === "ok" ? "var(--accent-dim)" : "rgba(248,113,113,.07)",
-              border: `1px solid ${feedback.type === "ok" ? "var(--border)" : "rgba(248,113,113,.25)"}`,
-              color: feedback.type === "ok" ? "var(--accent)" : "var(--red)",
+              fontSize: "0.78rem",
+              background: feedback.type === "ok" ? "var(--ok-bg)" : "var(--err-bg)",
+              border: `1px solid ${feedback.type === "ok" ? "var(--ok-border)" : "var(--err-border)"}`,
+              color: feedback.type === "ok" ? "var(--ok-ink)" : "var(--err-ink)",
               wordBreak: "break-word",
             }}
           >
+            {feedback.type === "ok" ? "✓ " : "✗ "}
             {feedback.text}
           </div>
         )}
-      </Card>
+      </section>
 
       {/* Oracle Registry Controls */}
-      <Card style={{ padding: 24 }}>
-        <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px", marginBottom: 14 }}>
-          ORACLE REGISTRY (ADD / REVOKE / DELETE)
+      <section className="studio-card" style={{ padding: 24 }}>
+        <div className="eyebrow" style={{ marginBottom: 16 }}>
+          Oracle Registry (Add / Revoke / Delete)
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+            gap: 12,
+            marginBottom: 14,
+          }}
+        >
           <div>
-            <Label htmlFor="gov-scheme">SIGNATURE SCHEME</Label>
+            <FieldLabel htmlFor="gov-scheme">Signature Scheme</FieldLabel>
             <select
               id="gov-scheme"
               value={schemeId}
               onChange={(e) => setSchemeId(Number(e.target.value))}
-              style={inputStyle}
+              className="studio-input"
             >
               <option value={1}>1 — Ed25519 Legacy (32 B · 0.0385 ALGO MBR)</option>
               <option value={2}>2 — Falcon-1024 PQ (1793 B · 0.743 ALGO MBR)</option>
@@ -419,196 +464,405 @@ export default function WalletGovernancePanel({ stats }) {
               <option value={4}>4 — Hybrid Ed25519+Falcon (1825 B · 0.756 ALGO MBR)</option>
             </select>
           </div>
-          <div style={{ padding: "10px 14px", background: "var(--elevated)", border: "1px solid var(--border2)", borderRadius: "var(--r)", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-            <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text2)", letterSpacing: "0.8px" }}>EXACT BOX MBR PREVIEW</div>
-            <div style={{ fontFamily: "var(--mono)", fontSize: 13, color: "var(--accent)", fontWeight: 600, marginTop: 3 }}>
+          <div
+            style={{
+              padding: "12px 16px",
+              background: "var(--bg-light)",
+              border: "1px solid var(--border-light)",
+              borderRadius: "var(--radius-input)",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+            }}
+          >
+            <div style={{ fontFamily: "var(--mono)", fontSize: "0.68rem", color: "var(--ink-muted-light)", letterSpacing: "0.08em" }}>
+              EXACT BOX MBR PREVIEW
+            </div>
+            <div style={{ fontFamily: "var(--mono)", fontSize: "0.875rem", color: "var(--blue)", fontWeight: 500, marginTop: 4 }}>
               {selectedMbr.algoDisplay} ({selectedMbr.microAlgo.toLocaleString()} µALGO)
             </div>
           </div>
         </div>
 
-        <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
+        <div style={{ display: "flex", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
           <input
             aria-label="Oracle public key"
             value={pubkeyInput}
             onChange={(e) => setPubkeyInput(e.target.value)}
             placeholder={`Public key (hex or base64, exact ${selectedMbr.pubkeyBytes} bytes)`}
-            style={inputStyle}
+            className="studio-input"
+            style={{ flex: 1, minWidth: 240 }}
           />
-          <button onClick={handleAddOracle} disabled={!canSign || !pubkeyInput.trim()} style={btnPrimary(!canSign || !pubkeyInput.trim())}>
+          <button
+            type="button"
+            onClick={handleAddOracle}
+            disabled={!canSign || !pubkeyInput.trim()}
+            className="studio-pill studio-pill--cobalt"
+            style={{ minHeight: 44 }}
+          >
             add_oracle
           </button>
         </div>
 
-        <div style={{ display: "flex", gap: 10, marginBottom: 12 }}>
+        <div style={{ display: "flex", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
           <input
             aria-label="Oracle key ID to revoke"
             value={revokeKeyId}
             onChange={(e) => setRevokeKeyId(e.target.value)}
             placeholder="oracle_key_id to revoke (32 B hex or base64)"
-            style={inputStyle}
+            className="studio-input"
+            style={{ flex: 1, minWidth: 240 }}
           />
-          <button onClick={handleRevokeOracle} disabled={!canSign || !revokeKeyId.trim()} style={btnOutline("var(--amber)", !canSign || !revokeKeyId.trim())}>
+          <button
+            type="button"
+            onClick={handleRevokeOracle}
+            disabled={!canSign || !revokeKeyId.trim()}
+            className="studio-pill studio-pill--ghost-light"
+            style={{ minHeight: 44 }}
+          >
             revoke_oracle
           </button>
         </div>
 
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <input
             aria-label="Revoked oracle key ID to delete"
             value={deleteKeyId}
             onChange={(e) => setDeleteKeyId(e.target.value)}
             placeholder="revoked oracle_key_id to delete (after 300s audit window or paused)"
-            style={inputStyle}
+            className="studio-input"
+            style={{ flex: 1, minWidth: 240 }}
           />
-          <button onClick={handleDeleteRevokedOracle} disabled={!canSign || !deleteKeyId.trim()} style={btnOutline("var(--red)", !canSign || !deleteKeyId.trim())}>
+          <button
+            type="button"
+            onClick={handleDeleteRevokedOracle}
+            disabled={!canSign || !deleteKeyId.trim()}
+            className="studio-pill studio-pill--danger"
+            style={{ minHeight: 44 }}
+          >
             delete_revoked_oracle
           </button>
         </div>
-      </Card>
+      </section>
 
       {/* Policy Configuration */}
-      <Card style={{ padding: 24 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, flexWrap: "wrap", gap: 8 }}>
-          <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px" }}>
-            PAYMENT POLICY (set_policy)
-          </div>
-          <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--accent)" }}>
+      <section className="studio-card" style={{ padding: 24 }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 16,
+            flexWrap: "wrap",
+            gap: 8,
+          }}
+        >
+          <div className="eyebrow">Payment Policy (set_policy)</div>
+          <span
+            className="status-badge"
+            style={{
+              background: "var(--info-bg)",
+              color: "var(--info-ink)",
+              borderColor: "var(--info-border)",
+            }}
+          >
             Policy box MBR: {POLICY_MBR_ALGO_DISPLAY}
           </span>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10, marginBottom: 12 }}>
-          <div><Label htmlFor="pol-cur">CURRENCY (ISO-4217)</Label><input id="pol-cur" value={polCurrency} onChange={(e) => setPolCurrency(e.target.value)} style={inputStyle} /></div>
-          <div><Label htmlFor="pol-act">ACTION (* = wildcard)</Label><input id="pol-act" value={polAction} onChange={(e) => setPolAction(e.target.value)} style={inputStyle} /></div>
-          <div><Label htmlFor="pol-min">MIN MINOR</Label><input id="pol-min" value={polMinAmount} onChange={(e) => setPolMinAmount(e.target.value)} style={inputStyle} /></div>
-          <div><Label htmlFor="pol-max">MAX MINOR</Label><input id="pol-max" value={polMaxAmount} onChange={(e) => setPolMaxAmount(e.target.value)} style={inputStyle} /></div>
-          <div><Label htmlFor="pol-ttl">MAX TTL (SECS)</Label><input id="pol-ttl" value={polMaxTtl} onChange={(e) => setPolMaxTtl(e.target.value)} style={inputStyle} /></div>
-          <div><Label htmlFor="pol-ret">RETENTION (SECS)</Label><input id="pol-ret" value={polRetention} onChange={(e) => setPolRetention(e.target.value)} style={inputStyle} /></div>
-          <div><Label htmlFor="pol-mask">SCHEME MASK (UINT8)</Label><input id="pol-mask" value={polSchemeMask} onChange={(e) => setPolSchemeMask(e.target.value)} style={inputStyle} /></div>
-          <div><Label htmlFor="pol-hyb">HYBRID THRESHOLD</Label><input id="pol-hyb" value={polHybridThreshold} onChange={(e) => setPolHybridThreshold(e.target.value)} style={inputStyle} /></div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+            gap: 12,
+            marginBottom: 16,
+          }}
+        >
+          <div>
+            <FieldLabel htmlFor="pol-cur">Currency (ISO-4217)</FieldLabel>
+            <input id="pol-cur" value={polCurrency} onChange={(e) => setPolCurrency(e.target.value)} className="studio-input" />
+          </div>
+          <div>
+            <FieldLabel htmlFor="pol-act">Action (* = wildcard)</FieldLabel>
+            <input id="pol-act" value={polAction} onChange={(e) => setPolAction(e.target.value)} className="studio-input" />
+          </div>
+          <div>
+            <FieldLabel htmlFor="pol-min">Min Minor</FieldLabel>
+            <input id="pol-min" value={polMinAmount} onChange={(e) => setPolMinAmount(e.target.value)} className="studio-input" />
+          </div>
+          <div>
+            <FieldLabel htmlFor="pol-max">Max Minor</FieldLabel>
+            <input id="pol-max" value={polMaxAmount} onChange={(e) => setPolMaxAmount(e.target.value)} className="studio-input" />
+          </div>
+          <div>
+            <FieldLabel htmlFor="pol-ttl">Max TTL (Secs)</FieldLabel>
+            <input id="pol-ttl" value={polMaxTtl} onChange={(e) => setPolMaxTtl(e.target.value)} className="studio-input" />
+          </div>
+          <div>
+            <FieldLabel htmlFor="pol-ret">Retention (Secs)</FieldLabel>
+            <input id="pol-ret" value={polRetention} onChange={(e) => setPolRetention(e.target.value)} className="studio-input" />
+          </div>
+          <div>
+            <FieldLabel htmlFor="pol-mask">Scheme Mask (Uint8)</FieldLabel>
+            <input id="pol-mask" value={polSchemeMask} onChange={(e) => setPolSchemeMask(e.target.value)} className="studio-input" />
+          </div>
+          <div>
+            <FieldLabel htmlFor="pol-hyb">Hybrid Threshold</FieldLabel>
+            <input id="pol-hyb" value={polHybridThreshold} onChange={(e) => setPolHybridThreshold(e.target.value)} className="studio-input" />
+          </div>
         </div>
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: "var(--mono)", fontSize: 12, color: "var(--text2)", cursor: "pointer" }}>
-            <input type="checkbox" checked={polEnabled} onChange={(e) => setPolEnabled(e.target.checked)} />
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              fontFamily: "var(--mono)",
+              fontSize: "0.8125rem",
+              color: "#000000",
+              cursor: "pointer",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={polEnabled}
+              onChange={(e) => setPolEnabled(e.target.checked)}
+              style={{ width: 16, height: 16, accentColor: "var(--blue)" }}
+            />
             Policy enabled
           </label>
-          <button onClick={handleSetPolicy} disabled={!canSign} style={btnPrimary(!canSign)}>
+          <button
+            type="button"
+            onClick={handleSetPolicy}
+            disabled={!canSign}
+            className="studio-pill studio-pill--cobalt"
+          >
             set_policy
           </button>
         </div>
-      </Card>
+      </section>
 
       {/* Circuit Breaker, Admin Transfer & Immutable Lock */}
-      <Card style={{ padding: 24 }}>
-        <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px", marginBottom: 14 }}>
-          CIRCUIT BREAKER, ADMIN HANDOFF & IMMUTABILITY
+      <section className="studio-card" style={{ padding: 24 }}>
+        <div className="eyebrow" style={{ marginBottom: 16 }}>
+          Circuit Breaker, Admin Handoff &amp; Immutability
         </div>
 
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 18 }}>
-          <button onClick={() => handleSetPaused(true)} disabled={!canSign} style={btnOutline("var(--amber)", !canSign)}>
+          <button
+            type="button"
+            onClick={() => handleSetPaused(true)}
+            disabled={!canSign}
+            className="studio-pill studio-pill--ghost-light"
+          >
             Pause Contract (set_paused: true)
           </button>
-          <button onClick={() => handleSetPaused(false)} disabled={!canSign} style={btnOutline("var(--accent)", !canSign)}>
+          <button
+            type="button"
+            onClick={() => handleSetPaused(false)}
+            disabled={!canSign}
+            className="studio-pill studio-pill--black"
+          >
             Resume Contract (set_paused: false)
           </button>
-          <button onClick={handleAcceptAdmin} disabled={!canSign} style={btnOutline("var(--blue)", !canSign)}>
+          <button
+            type="button"
+            onClick={handleAcceptAdmin}
+            disabled={!canSign}
+            className="studio-pill studio-pill--cobalt"
+          >
             accept_admin
           </button>
         </div>
 
-        <div style={{ display: "flex", gap: 10, marginBottom: 20 }}>
+        <div style={{ display: "flex", gap: 10, marginBottom: 22, flexWrap: "wrap" }}>
           <input
             aria-label="New admin address"
             value={newAdminAddr}
             onChange={(e) => setNewAdminAddr(e.target.value)}
             placeholder="New pending admin Algorand address…"
-            style={inputStyle}
+            className="studio-input"
+            style={{ flex: 1, minWidth: 240 }}
           />
-          <button onClick={handleProposeAdmin} disabled={!canSign || !newAdminAddr.trim()} style={btnPrimary(!canSign || !newAdminAddr.trim())}>
+          <button
+            type="button"
+            onClick={handleProposeAdmin}
+            disabled={!canSign || !newAdminAddr.trim()}
+            className="studio-pill studio-pill--black"
+            style={{ minHeight: 44 }}
+          >
             propose_admin
           </button>
         </div>
 
-        {/* Double-confirm lock_immutable */}
-        <div style={{ padding: 16, borderRadius: "var(--r)", background: "rgba(248,113,113,.05)", border: "1px solid rgba(248,113,113,.25)" }}>
-          <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--red)", fontWeight: 600, marginBottom: 6 }}>
+        {/* Double-confirm lock_immutable using native accessible <dialog> */}
+        <div
+          style={{
+            padding: 20,
+            borderRadius: 16,
+            background: "var(--err-bg)",
+            border: "1px solid var(--err-border)",
+          }}
+        >
+          <div style={{ fontFamily: "var(--mono)", fontSize: "0.75rem", color: "var(--err-ink)", fontWeight: 600, marginBottom: 6 }}>
             IRREVERSIBLE ACTION: lock_immutable
           </div>
-          <div style={{ fontSize: 12, color: "var(--text2)", lineHeight: 1.55, marginBottom: 12 }}>
-            Permanently disables contract upgrades and deletion. This action cannot be undone once confirmed on-chain.
-          </div>
-
-          {lockStep === 0 ? (
-            <button onClick={() => setLockStep(1)} disabled={!canSign || Boolean(stats?.immutable)} style={btnOutline("var(--red)", !canSign || Boolean(stats?.immutable))}>
-              {stats?.immutable ? "Contract Already Immutable" : "Initiate lock_immutable…"}
-            </button>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <label style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: "var(--mono)", fontSize: 11, color: "var(--red)", cursor: "pointer" }}>
-                <input type="checkbox" checked={lockAck} onChange={(e) => setLockAck(e.target.checked)} />
-                I understand lock_immutable is permanent and irreversible.
-              </label>
-              <div style={{ display: "flex", gap: 10 }}>
-                <button onClick={handleLockImmutable} disabled={!canSign || !lockAck} style={{ ...btnPrimary(!canSign || !lockAck), background: "var(--red)", color: "#040810" }}>
-                  Confirm lock_immutable
-                </button>
-                <button onClick={() => { setLockStep(0); setLockAck(false); }} style={btnOutline("var(--text2)", false)}>
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
+          <p style={{ fontSize: "0.875rem", color: "var(--ink-muted-light)", lineHeight: 1.55, marginBottom: 14 }}>
+            Permanently disables contract upgrades and deletion. This action cannot be undone once
+            confirmed on-chain.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setLockAck(false);
+              lockDialogRef.current?.showModal();
+            }}
+            disabled={!canSign || Boolean(stats?.immutable)}
+            className="studio-pill studio-pill--danger"
+          >
+            {stats?.immutable ? "Contract Already Immutable" : "Initiate lock_immutable…"}
+          </button>
         </div>
-      </Card>
+
+        <dialog
+          ref={lockDialogRef}
+          className="studio-dialog"
+          aria-labelledby="lock-dialog-title"
+          aria-describedby="lock-dialog-desc"
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div className="eyebrow" style={{ color: "var(--err-ink)" }}>
+              Double Confirmation Required
+            </div>
+            <h2 id="lock-dialog-title" style={{ fontSize: "1.35rem", fontWeight: 600 }}>
+              Permanently lock contract #{effectiveAppId || "—"}?
+            </h2>
+            <p id="lock-dialog-desc" style={{ color: "var(--ink-muted-light)", fontSize: "0.9rem", lineHeight: 1.6 }}>
+              Calling <code>lock_immutable</code> permanently disables upgrades and deletion on
+              Algorand. There is no recovery path.
+            </p>
+            <label
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 10,
+                fontFamily: "var(--mono)",
+                fontSize: "0.78rem",
+                color: "var(--err-ink)",
+                cursor: "pointer",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={lockAck}
+                onChange={(e) => setLockAck(e.target.checked)}
+                style={{ width: 16, height: 16, marginTop: 2, accentColor: "#b91c1c" }}
+              />
+              <span>I understand lock_immutable is permanent and irreversible.</span>
+            </label>
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={() => {
+                  lockDialogRef.current?.close();
+                  setLockAck(false);
+                }}
+                className="studio-pill studio-pill--ghost-light"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleLockImmutable}
+                disabled={!canSign || !lockAck}
+                className="studio-pill studio-pill--danger-solid"
+              >
+                Confirm lock_immutable
+              </button>
+            </div>
+          </div>
+        </dialog>
+      </section>
 
       {/* Withdraw Excess MBR */}
-      <Card style={{ padding: 24 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
-          <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px" }}>
-            TREASURY: withdraw_excess_mbr
-          </div>
-          <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--amber)" }}>
+      <section className="studio-card" style={{ padding: 24 }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 10,
+            flexWrap: "wrap",
+            gap: 8,
+          }}
+        >
+          <div className="eyebrow">Treasury: withdraw_excess_mbr</div>
+          <span
+            className="status-badge"
+            style={{
+              background: "var(--warn-bg)",
+              color: "var(--warn-ink)",
+              borderColor: "var(--warn-border)",
+            }}
+          >
             Safety buffer retained: {EXCESS_MBR_SAFETY_BUFFER_DISPLAY}
           </span>
         </div>
 
-        <div style={{ fontSize: 12, color: "var(--text2)", lineHeight: 1.55, marginBottom: 14 }}>
-          Contract retains <code style={{ fontFamily: "var(--mono)", color: "var(--accent)" }}>min_balance + {EXCESS_MBR_SAFETY_BUFFER_DISPLAY}</code> at all times.
-        </div>
+        <p style={{ fontSize: "0.875rem", color: "var(--ink-muted-light)", lineHeight: 1.55, marginBottom: 14 }}>
+          Contract retains{" "}
+          <code style={{ fontFamily: "var(--mono)", color: "var(--blue)" }}>
+            min_balance + {EXCESS_MBR_SAFETY_BUFFER_DISPLAY}
+          </code>{" "}
+          at all times.
+        </p>
 
-        <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14, flexWrap: "wrap" }}>
-          <button onClick={handleCheckAppBalance} disabled={working || !effectiveAppId} style={btnOutline("var(--blue)", working || !effectiveAppId)}>
+        <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 16, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={handleCheckAppBalance}
+            disabled={working || !effectiveAppId}
+            className="studio-pill studio-pill--ghost-light"
+          >
             Preview Withdrawable Balance
           </button>
           {maxWithdrawableMicro !== null && (
-            <span style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--accent)" }}>
-              Balance: {formatMicroAlgo(appBalanceMicro)} · Min: {formatMicroAlgo(appMinBalanceMicro)} · Buffer: {EXCESS_MBR_SAFETY_BUFFER_DISPLAY} · Max withdrawable: {formatMicroAlgo(maxWithdrawableMicro)}
+            <span style={{ fontFamily: "var(--mono)", fontSize: "0.75rem", color: "var(--blue)" }}>
+              Balance: {formatMicroAlgo(appBalanceMicro)} · Min: {formatMicroAlgo(appMinBalanceMicro)} · Buffer:{" "}
+              {EXCESS_MBR_SAFETY_BUFFER_DISPLAY} · Max withdrawable: {formatMicroAlgo(maxWithdrawableMicro)}
             </span>
           )}
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 160px auto", gap: 10 }}>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <input
             aria-label="MBR withdrawal receiver address"
             value={withdrawReceiver}
             onChange={(e) => setWithdrawReceiver(e.target.value)}
             placeholder="Receiver Algorand address"
-            style={inputStyle}
+            className="studio-input"
+            style={{ flex: 2, minWidth: 240 }}
           />
           <input
             aria-label="MBR withdrawal amount in ALGO"
             value={withdrawAlgo}
             onChange={(e) => setWithdrawAlgo(e.target.value)}
             placeholder="Amount (ALGO)"
-            style={inputStyle}
+            className="studio-input"
+            style={{ flex: 1, minWidth: 140 }}
           />
-          <button onClick={handleWithdrawExcessMbr} disabled={!canSign || !withdrawReceiver.trim() || !withdrawAlgo.trim()} style={btnPrimary(!canSign || !withdrawReceiver.trim() || !withdrawAlgo.trim())}>
+          <button
+            type="button"
+            onClick={handleWithdrawExcessMbr}
+            disabled={!canSign || !withdrawReceiver.trim() || !withdrawAlgo.trim()}
+            className="studio-pill studio-pill--cobalt"
+            style={{ minHeight: 44 }}
+          >
             withdraw_excess_mbr
           </button>
         </div>
-      </Card>
+      </section>
     </div>
   );
 }

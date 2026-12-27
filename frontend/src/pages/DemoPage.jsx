@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import CrosshairRail from "../components/CrosshairRail";
 import { formatMinorAmount, formatNetworkLabel, schemeBadge } from "../lib/format";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
@@ -28,12 +29,11 @@ function useStoredAction(key, init) {
 const ACTIONS = [
   {
     id: "unlock",
-    icon: "📄",
     label: "Research Report",
     amountMinor: DEMO_AMOUNT_MINOR,
     currency: DEMO_CURRENCY,
     teaser:
-      "Premium AI research on post-quantum payment infrastructure — including APC-2 framing, BullMQ settlement, and AVM verification.",
+      "Premium technical research on post-quantum payment infrastructure — covering APC-2 framing, BullMQ settlement, and AVM verification.",
     content: [
       {
         h: "Executive Summary",
@@ -51,7 +51,6 @@ const ACTIONS = [
   },
   {
     id: "mint",
-    icon: "🖼",
     label: "NFT Receipt",
     amountMinor: DEMO_AMOUNT_MINOR,
     currency: DEMO_CURRENCY,
@@ -60,7 +59,6 @@ const ACTIONS = [
   },
   {
     id: "vote",
-    icon: "🗳",
     label: "DAO Vote",
     amountMinor: DEMO_AMOUNT_MINOR,
     currency: DEMO_CURRENCY,
@@ -71,11 +69,11 @@ const ACTIONS = [
 
 // ── Pipeline steps (driven 1:1 by real SSE events) ────────────────────────────
 const PIPE = [
-  { id: "queued",     icon: "📥", label: "Order Queued",        sub: "Idempotent ledger & BullMQ job" },
-  { id: "signing",    icon: "✦",  label: "Oracle Signing APC-2", sub: "Post-quantum / hybrid digest"  },
-  { id: "simulated",  icon: "◈",  label: "Simulated on AVM",    sub: "Exact OpUp & MBR check"         },
-  { id: "submitting", icon: "⛓",  label: "Submitting to Chain", sub: "Decoupled fee-payer submission" },
-  { id: "confirmed",  icon: "✓",  label: "Confirmed On-Chain",  sub: "ARC-28 PaymentVerifiedV2 log"   },
+  { id: "queued", num: "01", label: "Order Queued", sub: "Idempotent ledger & BullMQ job" },
+  { id: "signing", num: "02", label: "Oracle Signing APC-2", sub: "Post-quantum / hybrid digest" },
+  { id: "simulated", num: "03", label: "Simulated on AVM", sub: "Exact OpUp & MBR check" },
+  { id: "submitting", num: "04", label: "Submitting to Chain", sub: "Decoupled fee-payer submission" },
+  { id: "confirmed", num: "05", label: "Confirmed On-Chain", sub: "ARC-28 PaymentVerifiedV2 log" },
 ];
 
 const STEP_INDEX = Object.fromEntries(PIPE.map((s, i) => [s.id, i]));
@@ -88,18 +86,15 @@ function APC2Summary({ credential }) {
     : "—";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, fontFamily: "var(--mono)", fontSize: 11 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, fontFamily: "var(--mono)", fontSize: "0.75rem" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <span style={{ color: "var(--text2)" }}>scheme</span>
+        <span style={{ color: "var(--ink-muted-dark)" }}>scheme</span>
         <span
+          className="status-badge"
           style={{
-            padding: "2px 8px",
-            borderRadius: 10,
-            background: `${badge.color}18`,
             color: badge.color,
-            border: `1px solid ${badge.color}40`,
-            fontSize: 10,
-            fontWeight: 600,
+            borderColor: badge.color,
+            background: "rgba(255,255,255,0.04)",
           }}
         >
           {badge.label}
@@ -113,9 +108,25 @@ function APC2Summary({ credential }) {
         ["network", credential?.network ? formatNetworkLabel(credential.network) : "—"],
         ["app_id", credential?.app_id ? `#${credential.app_id}` : "—"],
       ].map(([k, v]) => (
-        <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 12, borderBottom: "1px solid var(--border2)", paddingBottom: 4 }}>
-          <span style={{ color: "var(--text2)" }}>{k}</span>
-          <span style={{ color: k === "canonical_id" ? "var(--accent)" : "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <div
+          key={k}
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            gap: 12,
+            borderBottom: "1px solid var(--border-dark)",
+            paddingBottom: 6,
+          }}
+        >
+          <span style={{ color: "var(--ink-muted-dark)" }}>{k}</span>
+          <span
+            style={{
+              color: k === "canonical_id" ? "var(--lime)" : "#ffffff",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
             {v}
           </span>
         </div>
@@ -127,21 +138,49 @@ function APC2Summary({ credential }) {
 // ── NFT card reveal ───────────────────────────────────────────────────────────
 function NFTReveal({ txId, networkLabel }) {
   return (
-    <div className="si" style={{ borderRadius: "var(--rl)", overflow: "hidden", border: "1px solid rgba(0,229,160,.2)", maxWidth: 260, margin: "0 auto" }}>
-      <div style={{ height: 160, background: "linear-gradient(135deg,#0A1F1C,#0A2E24,#061814)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden" }}>
-        <div style={{ position: "absolute", inset: 0, background: "radial-gradient(circle at 50% 50%,rgba(0,229,160,.08),transparent 70%)" }} />
-        <div style={{ textAlign: "center", zIndex: 1 }}>
-          <div style={{ fontSize: 40, marginBottom: 8 }}>⬡</div>
-          <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--accent)", letterSpacing: "2px" }}>ALGOPAY · RECEIPT</div>
+    <div
+      className="fi studio-card--obsidian"
+      data-theme="dark"
+      style={{ overflow: "hidden", maxWidth: 300, width: "100%", margin: "0 auto" }}
+    >
+      <div
+        style={{
+          height: 170,
+          background: "linear-gradient(135deg, #1a2ffb 0%, #071bdf 55%, #000000 100%)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flexDirection: "column",
+          gap: 10,
+        }}
+      >
+        <svg width="48" height="48" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+          <circle cx="24" cy="24" r="18" stroke="#00d9e8" strokeWidth="2.5" />
+          <path d="M14 24H34M24 14V34" stroke="#c1ff00" strokeWidth="2.5" strokeLinecap="round" />
+        </svg>
+        <div style={{ fontFamily: "var(--mono)", fontSize: "0.7rem", color: "#ffffff", letterSpacing: "0.14em" }}>
+          ALGOPAY · RECEIPT
         </div>
       </div>
-      <div style={{ background: "#0A1410", padding: "14px 16px" }}>
-        <div style={{ color: "var(--text)", fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Payment Receipt NFT</div>
-        <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 11 }}>Token · {txId ? txId.slice(0, 10) : "—"}</div>
-        <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
-          {["ARC-69", "APC-2", networkLabel].filter(Boolean).map((t) => (
-            <span key={t} style={{ background: "var(--accent-dim)", color: "var(--accent)", border: "1px solid var(--border)", borderRadius: 4, padding: "2px 7px", fontSize: 10, fontFamily: "var(--mono)" }}>
-              {t}
+      <div style={{ padding: 18 }}>
+        <div style={{ color: "#ffffff", fontWeight: 600, fontSize: "0.95rem", marginBottom: 4 }}>
+          Payment Receipt NFT
+        </div>
+        <div style={{ color: "var(--ink-muted-dark)", fontFamily: "var(--mono)", fontSize: "0.75rem" }}>
+          Token · {txId ? txId.slice(0, 12) : "—"}
+        </div>
+        <div style={{ display: "flex", gap: 6, marginTop: 12, flexWrap: "wrap" }}>
+          {["ARC-69", "APC-2", networkLabel].filter(Boolean).map((tag) => (
+            <span
+              key={tag}
+              className="status-badge"
+              style={{
+                color: "var(--lime)",
+                borderColor: "var(--ok-border)",
+                background: "var(--ok-bg)",
+              }}
+            >
+              {tag}
             </span>
           ))}
         </div>
@@ -153,147 +192,295 @@ function NFTReveal({ txId, networkLabel }) {
 // ── DAO vote reveal ───────────────────────────────────────────────────────────
 function VoteReveal() {
   return (
-    <div className="si" style={{ background: "var(--elevated)", border: "1px solid var(--border)", borderRadius: "var(--rl)", padding: 24, maxWidth: 340, margin: "0 auto", width: "100%" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-        <div style={{ color: "var(--text)", fontWeight: 700, fontSize: 15 }}>Proposal #AIP-42</div>
-        <span style={{ background: "var(--accent-dim)", color: "var(--accent)", border: "1px solid var(--border)", borderRadius: 20, padding: "3px 12px", fontSize: 10, fontFamily: "var(--mono)" }}>RECORDED</span>
+    <div
+      className="fi"
+      style={{
+        background: "var(--bg-light)",
+        border: "1px solid var(--border-light)",
+        borderRadius: "var(--radius-card)",
+        padding: 24,
+        maxWidth: 360,
+        margin: "0 auto",
+        width: "100%",
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 14 }}>
+        <div style={{ color: "#000000", fontWeight: 600, fontSize: "1rem" }}>Proposal #AIP-42</div>
+        <span
+          className="status-badge"
+          style={{
+            background: "var(--ok-bg)",
+            color: "var(--ok-ink)",
+            borderColor: "var(--ok-border)",
+          }}
+        >
+          ✓ Recorded
+        </span>
       </div>
-      <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 12, marginBottom: 18, lineHeight: 1.5 }}>"Enable oracle-gated DAO actions on Algorand"</div>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-        <span style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 11 }}>FOR</span>
-        <span style={{ color: "var(--accent)", fontFamily: "var(--mono)", fontSize: 11, fontWeight: 600 }}>74%</span>
+      <div style={{ color: "var(--ink-muted-light)", fontSize: "0.875rem", marginBottom: 18, lineHeight: 1.55 }}>
+        “Enable oracle-gated DAO actions on Algorand.”
       </div>
-      <div style={{ height: 7, background: "var(--border2)", borderRadius: 4, overflow: "hidden", marginBottom: 8 }}>
-        <div style={{ height: "100%", width: "74%", background: "linear-gradient(90deg,var(--accent),var(--blue))", borderRadius: 4 }} />
+      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, fontFamily: "var(--mono)", fontSize: "0.75rem" }}>
+        <span style={{ color: "var(--ink-muted-light)" }}>FOR</span>
+        <span style={{ color: "var(--blue)", fontWeight: 500 }}>74%</span>
       </div>
-      <div style={{ color: "var(--text3)", fontFamily: "var(--mono)", fontSize: 11 }}>Your vote recorded · on-chain ✓</div>
+      <div style={{ height: 10, background: "var(--bg-light-muted)", borderRadius: 999, overflow: "hidden", marginBottom: 10 }}>
+        <div style={{ height: "100%", width: "74%", background: "var(--blue)", borderRadius: 999 }} />
+      </div>
+      <div style={{ color: "var(--ok-ink)", fontFamily: "var(--mono)", fontSize: "0.75rem" }}>
+        Vote attested on-chain
+      </div>
     </div>
   );
 }
 
-// ── PipeStep ──────────────────────────────────────────────────────────────────
+// ── PipeStep (obsidian right telemetry console) ───────────────────────────────
 function PipeStep({ step, done, active, failed }) {
+  const borderColor = failed
+    ? "var(--err-border)"
+    : done
+      ? "var(--ok-border)"
+      : active
+        ? "var(--blue)"
+        : "var(--border-dark)";
+
+  const bg = failed
+    ? "var(--err-bg)"
+    : done
+      ? "var(--ok-bg)"
+      : active
+        ? "rgba(26, 47, 251, 0.16)"
+        : "var(--bg-dark-surface)";
+
   return (
     <div
       style={{
         display: "flex",
         alignItems: "center",
-        gap: 11,
-        padding: "8px 13px",
-        background: failed
-          ? "rgba(248,113,113,.08)"
-          : done
-            ? "var(--accent-dim)"
-            : active
-              ? "rgba(56,189,248,.07)"
-              : "var(--elevated)",
-        border: `1px solid ${
-          failed
-            ? "rgba(248,113,113,.35)"
-            : done
-              ? "var(--border)"
-              : active
-                ? "rgba(56,189,248,.25)"
-                : "var(--border2)"
-        }`,
-        borderRadius: "var(--r)",
-        transition: "all .25s",
+        gap: 12,
+        padding: "10px 14px",
+        background: bg,
+        border: `1px solid ${borderColor}`,
+        borderRadius: 14,
+        transition: "all 0.2s var(--ease-studio)",
       }}
     >
       <div
         style={{
-          width: 28,
-          height: 28,
+          width: 30,
+          height: 30,
           borderRadius: "50%",
           flexShrink: 0,
           background: failed
-            ? "var(--red)"
+            ? "#ff4c41"
             : done
-              ? "var(--accent)"
+              ? "var(--lime)"
               : active
-                ? "rgba(56,189,248,.1)"
-                : "var(--card)",
-          border: `1px solid ${done || failed ? "transparent" : active ? "rgba(56,189,248,.4)" : "var(--border2)"}`,
+                ? "var(--blue)"
+                : "var(--bg-dark-elevated)",
+          border: `1px solid ${done || failed || active ? "transparent" : "var(--border-dark-strong)"}`,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          fontSize: 11,
+          fontFamily: "var(--mono)",
+          fontSize: "0.7rem",
+          fontWeight: 600,
+          color: done || failed ? "#000000" : "#ffffff",
         }}
       >
         {failed ? (
-          <span style={{ color: "#040810", fontWeight: 700 }}>✗</span>
+          "✗"
         ) : done ? (
-          <span style={{ color: "#040810", fontWeight: 700 }}>✓</span>
+          "✓"
         ) : active ? (
-          <div style={{ width: 11, height: 11, border: "2px solid var(--blue)", borderTop: "2px solid transparent", borderRadius: "50%", animation: "spin .8s linear infinite" }} />
+          <div
+            style={{
+              width: 12,
+              height: 12,
+              border: "2px solid #ffffff",
+              borderTopColor: "transparent",
+              borderRadius: "50%",
+              animation: "spin 0.8s linear infinite",
+            }}
+          />
         ) : (
-          <span style={{ color: "var(--text2)" }}>{step.icon}</span>
+          step.num
         )}
       </div>
+
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 12, fontWeight: 600, color: failed ? "var(--red)" : done ? "var(--accent)" : active ? "var(--blue)" : "var(--text2)" }}>
+        <div
+          style={{
+            fontSize: "0.8125rem",
+            fontWeight: 500,
+            color: failed
+              ? "var(--err-ink)"
+              : done
+                ? "var(--lime)"
+                : active
+                  ? "#ffffff"
+                  : "var(--ink-muted-dark)",
+          }}
+        >
           {step.label}
         </div>
-        <div style={{ fontSize: 10, color: "var(--text2)", fontFamily: "var(--mono)", marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <div
+          style={{
+            fontSize: "0.7rem",
+            color: "var(--ink-muted-dark)",
+            fontFamily: "var(--mono)",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
           {step.sub}
         </div>
       </div>
-      {done && <span style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--accent)", opacity: 0.65, flexShrink: 0 }}>done</span>}
-      {active && <span style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--blue)", animation: "pulse 1.2s infinite", flexShrink: 0 }}>live</span>}
-      {failed && <span style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--red)", flexShrink: 0 }}>failed</span>}
+
+      {done && (
+        <span style={{ fontFamily: "var(--mono)", fontSize: "0.68rem", color: "var(--lime)", flexShrink: 0 }}>
+          done
+        </span>
+      )}
+      {active && (
+        <span style={{ fontFamily: "var(--mono)", fontSize: "0.68rem", color: "var(--cyan-ribbon)", flexShrink: 0 }}>
+          live
+        </span>
+      )}
+      {failed && (
+        <span style={{ fontFamily: "var(--mono)", fontSize: "0.68rem", color: "var(--err-ink)", flexShrink: 0 }}>
+          failed
+        </span>
+      )}
     </div>
   );
 }
 
-// ── InfraPane ─────────────────────────────────────────────────────────────────
+// ── InfraPane (obsidian rounded 20px developer console) ───────────────────────
 function InfraPane({ logs, status, proof, explorerUrl, activeStep, doneSteps, failedStep }) {
   const logRef = useRef(null);
+  const [copiedJson, setCopiedJson] = useState(false);
+
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [logs]);
 
   const compColor = {
-    order: "var(--blue)",
-    sse: "var(--purple)",
-    queued: "var(--blue)",
-    signing: "var(--purple)",
-    simulated: "var(--amber)",
-    submitting: "var(--amber)",
-    confirmed: "var(--accent)",
-    failed: "var(--red)",
+    order: "#6ee7ff",
+    sse: "#c084fc",
+    queued: "#6ee7ff",
+    signing: "#c084fc",
+    simulated: "#fbbf24",
+    submitting: "#fbbf24",
+    confirmed: "#c1ff00",
+    failed: "#ff7b72",
+  };
+
+  const handleCopyProof = () => {
+    navigator.clipboard?.writeText(JSON.stringify(proof, null, 2)).catch(() => {});
+    setCopiedJson(true);
+    window.setTimeout(() => setCopiedJson(false), 1800);
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--bg)" }}>
-      <div style={{ padding: "13px 18px", borderBottom: "1px solid var(--border)", background: "var(--elevated)", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <div
+    <section
+      className="studio-card--obsidian"
+      data-theme="dark"
+      aria-label="Real-time SSE infrastructure telemetry"
+      style={{ display: "flex", flexDirection: "column", minHeight: 540, overflow: "hidden" }}
+    >
+      <div
+        style={{
+          padding: "16px 20px",
+          borderBottom: "1px solid var(--border-dark)",
+          background: "var(--bg-dark-surface)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+          <span
+            aria-hidden="true"
             style={{
-              width: 7,
-              height: 7,
+              width: 8,
+              height: 8,
               borderRadius: "50%",
-              background: status === "idle" ? "var(--text3)" : status === "success" ? "var(--accent)" : status === "failed" ? "var(--red)" : "var(--amber)",
+              background:
+                status === "idle"
+                  ? "var(--ink-muted-dark)"
+                  : status === "success"
+                    ? "var(--lime)"
+                    : status === "failed"
+                      ? "#ff4c41"
+                      : "var(--cyan-ribbon)",
               animation: status === "running" ? "pulse 1s infinite" : "none",
             }}
           />
-          <span style={{ fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1.2px", color: "var(--text2)" }}>
+          <span style={{ fontFamily: "var(--mono)", fontSize: "0.72rem", letterSpacing: "0.08em", color: "#ffffff" }}>
             REAL SSE INFRASTRUCTURE STREAM
           </span>
         </div>
-        <span style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text3)", letterSpacing: "1px" }}>DEVELOPER VIEW</span>
+        <span style={{ fontFamily: "var(--mono)", fontSize: "0.68rem", color: "var(--ink-muted-dark)", letterSpacing: "0.08em" }}>
+          DEVELOPER CONSOLE
+        </span>
       </div>
 
       {status === "idle" && (
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, gap: 0 }}>
-          <div style={{ color: "var(--text3)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1.5px", marginBottom: 24 }}>
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 32,
+            gap: 0,
+          }}
+        >
+          <div
+            style={{
+              color: "var(--ink-muted-dark)",
+              fontFamily: "var(--mono)",
+              fontSize: "0.72rem",
+              letterSpacing: "0.1em",
+              marginBottom: 24,
+              textAlign: "center",
+            }}
+          >
             SYSTEM IDLE — AWAITING ORDER
           </div>
-          {["Create Order (amount_minor)", "Capability SSE Stream", "BullMQ Settlement Worker", "Algorand Verification"].map((s, i) => (
-            <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-              <div style={{ padding: "9px 24px", border: "1px solid var(--border)", borderRadius: 8, fontFamily: "var(--mono)", fontSize: 12, color: "var(--text3)", background: "var(--elevated)", minWidth: 230, textAlign: "center" }}>
-                {s}
+          {[
+            "Create Order (amount_minor)",
+            "Capability SSE Stream",
+            "BullMQ Settlement Worker",
+            "Algorand Verification",
+          ].map((label, i) => (
+            <div key={label} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+              <div
+                style={{
+                  padding: "10px 22px",
+                  border: "1px solid var(--border-dark-strong)",
+                  borderRadius: 12,
+                  fontFamily: "var(--mono)",
+                  fontSize: "0.78rem",
+                  color: "#ffffff",
+                  background: "var(--bg-dark-surface)",
+                  minWidth: 248,
+                  textAlign: "center",
+                }}
+              >
+                {label}
               </div>
-              {i < 3 && <div style={{ width: 1, height: 20, background: "var(--border)", margin: "2px 0" }} />}
+              {i < 3 && (
+                <div
+                  aria-hidden="true"
+                  style={{ width: 1, height: 18, background: "var(--border-dark-strong)", marginBlock: 2 }}
+                />
+              )}
             </div>
           ))}
         </div>
@@ -301,7 +488,15 @@ function InfraPane({ logs, status, proof, explorerUrl, activeStep, doneSteps, fa
 
       {status !== "idle" && (
         <>
-          <div style={{ padding: "14px 16px", borderBottom: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 6, flexShrink: 0 }}>
+          <div
+            style={{
+              padding: "16px 18px",
+              borderBottom: "1px solid var(--border-dark)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            }}
+          >
             {PIPE.map((s) => (
               <PipeStep
                 key={s.id}
@@ -313,19 +508,45 @@ function InfraPane({ logs, status, proof, explorerUrl, activeStep, doneSteps, fa
             ))}
           </div>
 
-          <div ref={logRef} style={{ flex: 1, overflowY: "auto", padding: "10px 16px", fontFamily: "var(--mono)", fontSize: 11, lineHeight: 1.85, minHeight: 0 }}>
+          <div
+            ref={logRef}
+            style={{
+              flex: 1,
+              overflowY: "auto",
+              padding: "14px 18px",
+              fontFamily: "var(--mono)",
+              fontSize: "0.75rem",
+              lineHeight: 1.8,
+              minHeight: 160,
+              maxHeight: 280,
+            }}
+          >
             {logs.map((log, i) => (
-              <div key={i} className="fi" style={{ display: "flex", gap: 8 }}>
-                <span style={{ color: "var(--text3)", flexShrink: 0, fontSize: 10 }}>{log.ts}</span>
-                <span style={{ color: compColor[log.c] || "var(--text2)", flexShrink: 0, minWidth: 78 }}>[{log.c}]</span>
-                <span style={{ color: log.l === "success" ? "var(--accent)" : log.l === "error" ? "var(--red)" : "var(--text2)", wordBreak: "break-word" }}>
+              <div key={i} className="fi" style={{ display: "flex", gap: 10 }}>
+                <span style={{ color: "var(--ink-muted-dark)", flexShrink: 0, fontSize: "0.7rem" }}>
+                  {log.ts}
+                </span>
+                <span style={{ color: compColor[log.c] || "var(--ink-muted-dark)", flexShrink: 0, minWidth: 82 }}>
+                  [{log.c}]
+                </span>
+                <span
+                  style={{
+                    color:
+                      log.l === "success"
+                        ? "var(--lime)"
+                        : log.l === "error"
+                          ? "var(--err-ink)"
+                          : "#f0f1fa",
+                    wordBreak: "break-word",
+                  }}
+                >
                   {log.m}
                 </span>
               </div>
             ))}
             {status === "running" && (
-              <div style={{ display: "flex", gap: 8, color: "var(--text3)", paddingTop: 4, animation: "pulse 1.2s infinite" }}>
-                <span style={{ animation: "spin .8s linear infinite", display: "inline-block" }}>⟳</span>
+              <div style={{ display: "flex", gap: 8, color: "var(--cyan-ribbon)", paddingTop: 6 }}>
+                <span style={{ animation: "spin 0.8s linear infinite", display: "inline-block" }}>⟳</span>
                 <span>awaiting worker SSE event…</span>
               </div>
             )}
@@ -334,35 +555,61 @@ function InfraPane({ logs, status, proof, explorerUrl, activeStep, doneSteps, fa
       )}
 
       {proof && (
-        <div style={{ borderTop: "1px solid var(--border)", flexShrink: 0 }}>
-          <div style={{ padding: "7px 16px", background: "var(--elevated)", borderBottom: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--accent)", letterSpacing: "1px" }}>
+        <div style={{ borderTop: "1px solid var(--border-dark)" }}>
+          <div
+            style={{
+              padding: "10px 18px",
+              background: "var(--bg-dark-surface)",
+              borderBottom: "1px solid var(--border-dark)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            <span style={{ fontFamily: "var(--mono)", fontSize: "0.7rem", color: "var(--lime)", letterSpacing: "0.08em" }}>
               APC-2 CREDENTIAL SUMMARY
             </span>
             <button
-              onClick={() => navigator.clipboard.writeText(JSON.stringify(proof, null, 2))}
-              style={{ padding: "3px 8px", background: "transparent", border: "1px solid var(--accent)", borderRadius: 4, color: "var(--accent)", cursor: "pointer", fontSize: 9, fontFamily: "var(--mono)" }}
+              type="button"
+              onClick={handleCopyProof}
+              className="studio-pill studio-pill--ghost-dark"
+              style={{ minHeight: 30, padding: "0 12px", fontSize: "0.68rem" }}
             >
-              ⧉ Copy APC-2 JSON
+              <span aria-live="polite">{copiedJson ? "Copied" : "Copy JSON"}</span>
             </button>
           </div>
-          <div style={{ padding: "12px 16px", background: "var(--bg)" }}>
+          <div style={{ padding: "14px 18px" }}>
             <APC2Summary credential={proof} />
           </div>
         </div>
       )}
 
       {explorerUrl && (
-        <div style={{ padding: "11px 16px", borderTop: "1px solid var(--border)", display: "flex", gap: 8, flexShrink: 0 }}>
-          <a href={explorerUrl} target="_blank" rel="noreferrer" style={{ flex: 1, padding: "9px 0", background: "var(--accent-dim)", border: "1px solid var(--border)", borderRadius: "var(--r)", fontFamily: "var(--mono)", fontSize: 12, color: "var(--accent)", textDecoration: "none", textAlign: "center" }}>
+        <div
+          style={{
+            padding: "14px 18px",
+            borderTop: "1px solid var(--border-dark)",
+            display: "flex",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          <a
+            href={explorerUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="studio-pill studio-pill--white"
+            style={{ flex: 1 }}
+          >
             View on Lora ↗
           </a>
-          <a href="#/dashboard" style={{ padding: "9px 14px", background: "var(--elevated)", border: "1px solid var(--border2)", borderRadius: "var(--r)", fontFamily: "var(--mono)", fontSize: 12, color: "var(--text2)", textDecoration: "none", whiteSpace: "nowrap" }}>
+          <a href="#/dashboard" className="studio-pill studio-pill--ghost-dark">
             Dashboard →
           </a>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -393,7 +640,9 @@ export default function DemoPage() {
   useEffect(() => {
     fetch(`${API}/dashboard/stats`)
       .then((r) => r.json())
-      .then((d) => { if (d && typeof d === "object") setStats(d); })
+      .then((d) => {
+        if (d && typeof d === "object") setStats(d);
+      })
       .catch(() => {});
     return () => closeStream();
   }, [closeStream]);
@@ -500,15 +749,11 @@ export default function DemoPage() {
           setDoneSteps(PIPE.slice(0, idx).map((s) => s.id));
           setActiveStep(step);
           activeStepRef.current = step;
-          addLog(
-            `${step}${data.canonical_id ? ` · ${data.canonical_id}` : ""}`,
-            step,
-          );
+          addLog(`${step}${data.canonical_id ? ` · ${data.canonical_id}` : ""}`, step);
         }
       };
 
       es.onerror = () => {
-        // EventSource closes permanently only on fatal state or explicit close.
         if (es.readyState === EventSource.CLOSED) {
           addLog("Order event stream closed", "sse", "error");
         }
@@ -634,7 +879,7 @@ export default function DemoPage() {
       name: "AlgoPay Oracle",
       description: selectedAction.label,
       order_id: orderData.order_id,
-      theme: { color: "#00E5A0" },
+      theme: { color: "#1a2ffb" },
       handler: (res) => {
         openOrderStream(orderData.order_id, orderData.sse_token);
         submitVerifyPayment(orderData.order_id, orderData.sse_token, {
@@ -652,165 +897,308 @@ export default function DemoPage() {
   };
 
   return (
-    <div style={{ paddingTop: 56, minHeight: "100vh" }}>
-      <div style={{ borderBottom: "1px solid var(--border)", background: "var(--surface)", padding: "14px 28px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-        <div>
-          <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--text2)", letterSpacing: "1.5px", marginBottom: 3 }}>
-            LIVE INFRASTRUCTURE DEMO · APC-2
+    <main
+      data-theme="light"
+      style={{
+        minHeight: "100vh",
+        background: "var(--bg-light)",
+        color: "var(--ink-dark)",
+        paddingTop: 92,
+        paddingBottom: 64,
+      }}
+    >
+      <div className="studio-container">
+        <CrosshairRail label="Live Settlement Demo · APC-2" style={{ marginBottom: 20 }} />
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            gap: 20,
+            flexWrap: "wrap",
+            marginBottom: 28,
+          }}
+        >
+          <div>
+            <h1 className="display-sub" style={{ marginBottom: 6 }}>
+              Pay → Queue → Sign APC-2 → Verify
+            </h1>
+            <p style={{ color: "var(--ink-muted-light)", fontSize: "0.9375rem" }}>
+              Real capability-token SSE streaming from backend settlement to Algorand {networkLabel}.
+            </p>
           </div>
-          <div style={{ fontSize: 14, fontWeight: 700 }}>Pay → Queue → Sign APC-2 → Verify On-Chain</div>
+
+          <div
+            role="group"
+            aria-label="Choose demo workflow"
+            style={{
+              display: "inline-flex",
+              flexWrap: "wrap",
+              gap: 6,
+              padding: 4,
+              borderRadius: "var(--radius-pill)",
+              background: "var(--bg-light-muted)",
+              border: "1px solid var(--border-light)",
+            }}
+          >
+            {ACTIONS.map((a) => {
+              const active = action === a.id;
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setAction(a.id);
+                    reset();
+                  }}
+                  className="studio-pill"
+                  style={{
+                    minHeight: 36,
+                    padding: "0 16px",
+                    background: active ? "#000000" : "transparent",
+                    color: active ? "#ffffff" : "#000000",
+                    borderColor: "transparent",
+                    fontSize: "0.75rem",
+                  }}
+                >
+                  {a.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-          {ACTIONS.map((a) => (
-            <button
-              key={a.id}
-              onClick={() => {
-                setAction(a.id);
-                reset();
-              }}
+        <div className="demo-split">
+          {/* LEFT: Light Consumer Pane */}
+          <section
+            className="studio-card"
+            aria-label="Consumer checkout view"
+            style={{ display: "flex", flexDirection: "column", minHeight: 540, overflow: "hidden" }}
+          >
+            <div
               style={{
-                padding: "6px 15px",
-                border: "1px solid",
-                borderColor: action === a.id ? "var(--accent)" : "var(--border2)",
-                background: action === a.id ? "var(--accent-dim)" : "transparent",
-                color: action === a.id ? "var(--accent)" : "var(--text2)",
-                borderRadius: 7,
-                fontFamily: "var(--mono)",
-                fontSize: 11,
-                cursor: "pointer",
-                transition: "all .15s",
+                padding: "16px 22px",
+                borderBottom: "1px solid var(--border-light)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                flexWrap: "wrap",
               }}
             >
-              {a.icon} {a.label}
-            </button>
-          ))}
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 7, fontFamily: "var(--mono)", fontSize: 11, color: "var(--text2)" }}>
-          <div style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--accent)", animation: "pulse 2s infinite" }} />
-          {networkLabel}
-        </div>
-      </div>
-
-      <div className="demo-split" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", minHeight: "calc(100vh - 104px)" }}>
-        {/* LEFT: Consumer pane */}
-        <div style={{ borderRight: "1px solid var(--border)", display: "flex", flexDirection: "column" }}>
-          <div style={{ padding: "18px 26px", borderBottom: "1px solid var(--border)", background: "var(--surface)" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <div style={{ width: 34, height: 34, borderRadius: 8, background: "var(--elevated)", border: "1px solid var(--border2)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 17 }}>
-                {selectedAction.icon}
-              </div>
               <div>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>AlgoPay {selectedAction.label}</div>
-                <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 11 }}>Premium access · one-time payment</div>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ flex: 1, padding: 26, position: "relative", overflowY: "auto", overflowX: "hidden" }}>
-            {screen === "success" && (
-              <div className="si" style={{ marginBottom: 24, padding: "10px 16px", background: "rgba(0,229,160,.07)", border: "1px solid rgba(0,229,160,.28)", borderRadius: "var(--r)", display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{ fontSize: 16, color: "var(--accent)" }}>✓</span>
-                <div>
-                  <div style={{ color: "var(--accent)", fontWeight: 700, fontSize: 13 }}>Access Granted</div>
-                  <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 11 }}>
-                    Verified on Algorand · {txId?.slice(0, 14)}…
-                  </div>
+                <div style={{ fontWeight: 600, fontSize: "1rem" }}>AlgoPay {selectedAction.label}</div>
+                <div style={{ fontFamily: "var(--mono)", fontSize: "0.72rem", color: "var(--ink-muted-light)" }}>
+                  Consumer view · one-time fiat checkout
                 </div>
-                <button onClick={reset} style={{ marginLeft: "auto", padding: "4px 12px", background: "transparent", border: "1px solid var(--border2)", borderRadius: 6, color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 11, cursor: "pointer" }}>
-                  Reset
-                </button>
               </div>
-            )}
+              <span
+                className="status-badge"
+                style={{
+                  background: screen === "success" ? "var(--ok-bg)" : "var(--bg-light)",
+                  color: screen === "success" ? "var(--ok-ink)" : "var(--ink-muted-light)",
+                  borderColor: screen === "success" ? "var(--ok-border)" : "var(--border-light)",
+                }}
+              >
+                {screen === "success" ? "✓ Verified" : priceLabel}
+              </span>
+            </div>
 
-            {action === "unlock" && (
-              <div style={{ filter: screen === "success" ? "none" : "blur(6px)", transition: "filter .7s ease", userSelect: screen === "success" ? "auto" : "none" }}>
-                {selectedAction.content?.map((section, i) => (
-                  <div key={i} style={{ marginBottom: 22 }}>
-                    <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8, color: "var(--text)" }}>{section.h}</div>
-                    <div style={{ color: "var(--text2)", fontSize: 13, lineHeight: 1.75 }}>{section.t}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {action === "mint" && (
-              <div style={{ filter: screen === "success" ? "none" : "blur(6px)", transition: "filter .7s ease", display: "flex", alignItems: "center", justifyContent: "center", minHeight: 260 }}>
-                {screen === "success" ? (
-                  <NFTReveal txId={txId} networkLabel={stats?.network ? networkLabel : null} />
-                ) : (
-                  <div style={{ textAlign: "center", color: "var(--text2)", fontSize: 13, lineHeight: 1.7 }}>
-                    <div style={{ fontSize: 38, marginBottom: 14 }}>🖼</div>
-                    {selectedAction.teaser}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {action === "vote" && (
-              <div style={{ filter: screen === "success" ? "none" : "blur(6px)", transition: "filter .7s ease", display: "flex", alignItems: "center", justifyContent: "center", minHeight: 260 }}>
-                {screen === "success" ? (
-                  <VoteReveal />
-                ) : (
-                  <div style={{ textAlign: "center", color: "var(--text2)", fontSize: 13, lineHeight: 1.7 }}>
-                    <div style={{ fontSize: 38, marginBottom: 14 }}>🗳</div>
-                    {selectedAction.teaser}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {screen !== "success" && (
-              <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: "rgba(4,8,16,.72)", backdropFilter: "blur(2px)", gap: 14, padding: 32 }}>
-                {(screen === "idle" || screen === "failed") && (
-                  <>
-                    <div style={{ fontSize: 30 }}>{screen === "failed" ? "⚠️" : "🔒"}</div>
-                    <div style={{ color: "var(--text)", fontWeight: 600, fontSize: 16, textAlign: "center" }}>
-                      {priceLabel} · {selectedAction.label}
+            <div style={{ flex: 1, padding: 26, position: "relative", overflowY: "auto" }}>
+              {screen === "success" && (
+                <div
+                  className="fi"
+                  style={{
+                    marginBottom: 24,
+                    padding: "12px 16px",
+                    background: "var(--ok-bg)",
+                    border: "1px solid var(--ok-border)",
+                    borderRadius: 14,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span style={{ fontWeight: 700, color: "var(--ok-ink)", fontSize: "1rem" }}>✓</span>
+                  <div style={{ flex: 1, minWidth: 160 }}>
+                    <div style={{ color: "var(--ok-ink)", fontWeight: 600, fontSize: "0.875rem" }}>
+                      Access Granted
                     </div>
-                    <div style={{ color: "var(--text2)", fontSize: 13, textAlign: "center", maxWidth: 320, lineHeight: 1.65 }}>
+                    <div style={{ color: "var(--ink-muted-light)", fontFamily: "var(--mono)", fontSize: "0.72rem" }}>
+                      Verified on Algorand · {txId?.slice(0, 14)}…
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={reset}
+                    className="studio-pill studio-pill--ghost-light"
+                    style={{ minHeight: 32, padding: "0 14px", fontSize: "0.7rem" }}
+                  >
+                    Reset
+                  </button>
+                </div>
+              )}
+
+              {action === "unlock" && (
+                <div
+                  style={{
+                    filter: screen === "success" ? "none" : "blur(6px)",
+                    transition: "filter 0.5s ease",
+                    userSelect: screen === "success" ? "auto" : "none",
+                  }}
+                >
+                  {selectedAction.content?.map((section) => (
+                    <div key={section.h} style={{ marginBottom: 22 }}>
+                      <h2 style={{ fontWeight: 600, fontSize: "0.95rem", marginBottom: 8 }}>
+                        {section.h}
+                      </h2>
+                      <p style={{ color: "var(--ink-muted-light)", fontSize: "0.875rem", lineHeight: 1.7 }}>
+                        {section.t}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {action === "mint" && (
+                <div
+                  style={{
+                    filter: screen === "success" ? "none" : "blur(6px)",
+                    transition: "filter 0.5s ease",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    minHeight: 280,
+                  }}
+                >
+                  {screen === "success" ? (
+                    <NFTReveal txId={txId} networkLabel={stats?.network ? networkLabel : null} />
+                  ) : (
+                    <p style={{ textAlign: "center", color: "var(--ink-muted-light)", maxWidth: 320, fontSize: "0.9rem" }}>
                       {selectedAction.teaser}
-                    </div>
-                    {error && (
-                      <div style={{ color: "var(--red)", fontFamily: "var(--mono)", fontSize: 12, textAlign: "center", maxWidth: 320 }}>
-                        {error}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {action === "vote" && (
+                <div
+                  style={{
+                    filter: screen === "success" ? "none" : "blur(6px)",
+                    transition: "filter 0.5s ease",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    minHeight: 280,
+                  }}
+                >
+                  {screen === "success" ? (
+                    <VoteReveal />
+                  ) : (
+                    <p style={{ textAlign: "center", color: "var(--ink-muted-light)", maxWidth: 320, fontSize: "0.9rem" }}>
+                      {selectedAction.teaser}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {screen !== "success" && (
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    background: "rgba(255, 255, 255, 0.84)",
+                    backdropFilter: "blur(4px)",
+                    gap: 14,
+                    padding: 32,
+                    textAlign: "center",
+                  }}
+                >
+                  {(screen === "idle" || screen === "failed") && (
+                    <>
+                      <div
+                        className="eyebrow"
+                        style={{ color: screen === "failed" ? "var(--err-ink)" : "var(--blue)" }}
+                      >
+                        {screen === "failed" ? "Settlement Failed" : "Locked Content"}
                       </div>
-                    )}
-                    <button onClick={handlePay} style={{ padding: "13px 36px", background: "var(--accent)", color: "#040810", border: "none", borderRadius: "var(--r)", fontWeight: 700, fontSize: 16, cursor: "pointer", fontFamily: "var(--sans)", marginTop: 4 }}>
-                      {screen === "failed" ? `Retry ${priceLabel}` : `Pay ${priceLabel}`}
-                    </button>
-                    <div style={{ color: "var(--text3)", fontFamily: "var(--mono)", fontSize: 10, letterSpacing: "1px" }}>
-                      UPI · RAZORPAY · ALGORAND {stats?.network ? networkLabel.toUpperCase() : "ORACLE"}
-                    </div>
-                  </>
-                )}
-                {screen === "running" && (
-                  <>
-                    <div style={{ width: 30, height: 30, border: "2px solid var(--accent-dim)", borderTop: "2px solid var(--accent)", borderRadius: "50%", animation: "spin .9s linear infinite" }} />
-                    <div style={{ color: "var(--text2)", fontFamily: "var(--mono)", fontSize: 13 }}>
-                      Streaming settlement status…
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
+                      <div style={{ fontSize: "1.5rem", fontWeight: 600 }}>
+                        {priceLabel} · {selectedAction.label}
+                      </div>
+                      <p style={{ color: "var(--ink-muted-light)", fontSize: "0.9rem", maxWidth: 340, lineHeight: 1.6 }}>
+                        {selectedAction.teaser}
+                      </p>
+                      {error && (
+                        <div
+                          role="alert"
+                          style={{
+                            color: "var(--err-ink)",
+                            background: "var(--err-bg)",
+                            border: "1px solid var(--err-border)",
+                            borderRadius: 12,
+                            padding: "8px 14px",
+                            fontFamily: "var(--mono)",
+                            fontSize: "0.75rem",
+                            maxWidth: 360,
+                          }}
+                        >
+                          {error}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handlePay}
+                        className="studio-pill studio-pill--cobalt"
+                        style={{ minHeight: 46, padding: "0 32px", fontSize: "0.875rem", marginTop: 4 }}
+                      >
+                        {screen === "failed" ? `Retry ${priceLabel}` : `Pay ${priceLabel}`}
+                      </button>
+                      <div style={{ fontFamily: "var(--mono)", fontSize: "0.7rem", color: "var(--ink-muted-light)", letterSpacing: "0.08em" }}>
+                        UPI · RAZORPAY · ALGORAND {stats?.network ? networkLabel.toUpperCase() : "ORACLE"}
+                      </div>
+                    </>
+                  )}
+                  {screen === "running" && (
+                    <>
+                      <div
+                        style={{
+                          width: 30,
+                          height: 30,
+                          border: "2.5px solid var(--bg-light-muted)",
+                          borderTopColor: "var(--blue)",
+                          borderRadius: "50%",
+                          animation: "spin 0.85s linear infinite",
+                        }}
+                      />
+                      <div style={{ color: "var(--ink-dark)", fontFamily: "var(--mono)", fontSize: "0.8125rem" }}>
+                        Streaming settlement status…
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* RIGHT: Obsidian Developer Console */}
+          <InfraPane
+            logs={logs}
+            status={screen}
+            proof={proof}
+            explorerUrl={explorerUrl}
+            activeStep={activeStep}
+            doneSteps={doneSteps}
+            failedStep={failedStep}
+          />
         </div>
-
-        {/* RIGHT: Real SSE InfraPane */}
-        <InfraPane
-          logs={logs}
-          status={screen}
-          proof={proof}
-          explorerUrl={explorerUrl}
-          activeStep={activeStep}
-          doneSteps={doneSteps}
-          failedStep={failedStep}
-        />
       </div>
-
-      <style>{`@media (max-width:900px){.demo-split{grid-template-columns:1fr !important}}`}</style>
-    </div>
+    </main>
   );
 }
