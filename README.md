@@ -1,8 +1,8 @@
 # AlgoPay
 
-**Payments in. Verifiable authorizations out.**
+**Turn successful payments into on-chain permissions.**
 
-Developer infrastructure that turns verified payments from **Razorpay**, **Stripe**, and **x402** into scoped, replay-protected authorizations enforced directly on **Algorand**.
+Connect **Razorpay**, **Stripe**, or **x402** to your **Algorand** application. AlgoPay verifies the payment and creates a signed authorization your smart contract can check before granting access or executing an action.
 
 ```
 External Payment  →  AlgoPay Verification  →  Scoped APC-2 Authorization  →  Algorand Enforcement

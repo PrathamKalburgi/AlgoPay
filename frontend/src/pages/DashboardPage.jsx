@@ -128,6 +128,7 @@ function VerificationTool() {
         setResult({
           mode: "On-chain TxID (via API)",
           valid: Boolean(data?.valid),
+          signatureVerified: Boolean(data?.valid),
           detail: data?.valid
             ? `Confirmed round ${data.confirmedRound ?? "—"} · ${data.event?.canonical_id ?? ""}`
             : data?.reason || data?.error || "On-chain verification failed",
@@ -152,10 +153,11 @@ function VerificationTool() {
       if (parsed && Array.isArray(parsed.status_receipts)) {
         const check = await verifyEvidenceBundleClient(parsed);
         setResult({
-          mode: "EvidenceBundle (local digest & chain check)",
+          mode: "EvidenceBundle (local browser check)",
           valid: Boolean(check.valid),
+          signatureVerified: false,
           detail: check.valid
-            ? `Digest & hash-chain valid (${check.chain?.count ?? 0} receipts) — signature unchecked in browser. Run npx algopay verify-bundle --expected-pubkey for cryptographic verification.`
+            ? `Structure, digests, and hash chain match (${check.chain?.count ?? 0} receipts). Signature NOT checked in the browser — run npx algopay verify-bundle --expected-pubkey to verify the cryptographic signature.`
             : check.reason || "Bundle validation failed",
           raw: check,
         });
@@ -165,10 +167,11 @@ function VerificationTool() {
       if (parsed && (parsed.receipt_version === 1 || parsed.receipt_version === 2)) {
         const check = await verifyReceiptChainClient([parsed]);
         setResult({
-          mode: "StatusReceipt (local digest check)",
+          mode: "StatusReceipt (local browser check)",
           valid: Boolean(check.valid),
+          signatureVerified: false,
           detail: check.valid
-            ? "Structure & digest valid — signature unchecked in browser. Never accepted as APC-2 terminal proof."
+            ? "Structure and digest match. Signature NOT checked in the browser. Lifecycle receipts are never accepted as final APC-2 payment proofs."
             : check.reason || "StatusReceipt validation failed",
           raw: check,
         });
@@ -185,8 +188,9 @@ function VerificationTool() {
       setResult({
         mode: "APC-2 off-chain (via API)",
         valid: Boolean(data?.valid),
+        signatureVerified: Boolean(data?.valid),
         detail: data?.valid
-          ? `APC-2 valid (version ${data.version ?? "2"})`
+          ? `APC-2 signature verified (version ${data.version ?? "2"})`
           : data?.reason || data?.error || "APC-2 verification failed",
         raw: data,
       });
@@ -241,13 +245,33 @@ function VerificationTool() {
           className="ap-card"
           style={{
             padding: 20,
-            borderColor: result.valid ? "var(--ok-border)" : "var(--err-border)",
-            background: result.valid ? "var(--ok-bg)" : "var(--err-bg)",
+            borderColor: !result.valid
+              ? "var(--err-border)"
+              : result.signatureVerified
+                ? "var(--ok-border)"
+                : "var(--warn-border)",
+            background: !result.valid
+              ? "var(--err-bg)"
+              : result.signatureVerified
+                ? "var(--ok-bg)"
+                : "var(--warn-bg)",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
-            <span className={`ap-badge ${result.valid ? "ap-badge--ok" : "ap-badge--err"}`}>
-              {result.valid ? "Valid" : "Invalid"}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6, flexWrap: "wrap" }}>
+            <span
+              className={`ap-badge ${
+                !result.valid
+                  ? "ap-badge--err"
+                  : result.signatureVerified
+                    ? "ap-badge--ok"
+                    : "ap-badge--warn"
+              }`}
+            >
+              {!result.valid
+                ? "Invalid"
+                : result.signatureVerified
+                  ? "Cryptographic signature verified"
+                  : "Structure valid · Signature not checked"}
             </span>
             <strong style={{ fontSize: "0.9rem" }}>{result.mode}</strong>
           </div>

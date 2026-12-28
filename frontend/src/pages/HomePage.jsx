@@ -141,12 +141,18 @@ export default function HomePage() {
       <section className="ap-hero">
         <div className="ap-container ap-hero-grid">
           <div>
-            <div className="ap-kicker">Developer infrastructure for Algorand</div>
-            <h1 className="ap-hero-title">Payments in. Verifiable authorizations out.</h1>
+            <div className="ap-kicker">Payments to permissions for Algorand</div>
+            <h1 className="ap-hero-title">Turn successful payments into on-chain permissions.</h1>
             <p className="ap-hero-sub">
-              Connect external payment systems — Razorpay, Stripe, and x402 — to
-              Algorand-enforced applications with scoped, replay-protected authorizations.
+              Connect Razorpay, Stripe, or x402 to your Algorand application. AlgoPay verifies the
+              payment and creates a signed authorization your smart contract can check before
+              granting access or executing an action.
             </p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 18 }}>
+              <span className="ap-badge ap-badge--ok">Verify payments</span>
+              <span className="ap-badge ap-badge--info">Issue permissions</span>
+              <span className="ap-badge ap-badge--ok">Enforce on-chain</span>
+            </div>
             <div className="ap-hero-actions">
               <a href="#/docs" className="ap-btn ap-btn--primary">
                 Start building
@@ -239,28 +245,27 @@ export default function HomePage() {
 
           <div className="ap-grid-3">
             <div className="ap-card" style={{ padding: 22 }}>
-              <div className="ap-kicker">1. Payment</div>
-              <h3 style={{ marginTop: 8, fontSize: "1.05rem" }}>Source-specific verification</h3>
+              <div className="ap-kicker">1. Customer pays</div>
+              <h3 style={{ marginTop: 8, fontSize: "1.05rem" }}>Use your existing provider</h3>
               <p style={{ color: "var(--ink-secondary)", fontSize: "0.9rem", marginTop: 8 }}>
-                Authenticate webhooks, run read-only status lookups, or verify x402 facilitator
-                settlements while preserving exact provenance and minor units.
+                Customer pays using an existing payment provider — Razorpay, Stripe, or x402. Keep
+                your checkout and payment rails as they are.
               </p>
             </div>
             <div className="ap-card" style={{ padding: 22 }}>
-              <div className="ap-kicker">2. AlgoPay</div>
-              <h3 style={{ marginTop: 8, fontSize: "1.05rem" }}>Scoped authorization</h3>
+              <div className="ap-kicker">2. AlgoPay verifies</div>
+              <h3 style={{ marginTop: 8, fontSize: "1.05rem" }}>Create a signed authorization</h3>
               <p style={{ color: "var(--ink-secondary)", fontSize: "0.9rem", marginTop: 8 }}>
-                Bind <code>target_app_id</code>, <code>beneficiary</code>, <code>action</code>,{" "}
-                <code>amount_minor</code>, and provenance into <code>AuthorizationContextV1</code>{" "}
-                and sign an <code>APC-2</code> credential.
+                AlgoPay verifies the payment and creates a signed permission tied to your app, the
+                buyer, what they paid for, and the exact amount.
               </p>
             </div>
             <div className="ap-card" style={{ padding: 22 }}>
-              <div className="ap-kicker">3. Algorand</div>
-              <h3 style={{ marginTop: 8, fontSize: "1.05rem" }}>On-chain enforcement</h3>
+              <div className="ap-kicker">3. Algorand enforces</div>
+              <h3 style={{ marginTop: 8, fontSize: "1.05rem" }}>Grant the benefit on-chain</h3>
               <p style={{ color: "var(--ink-secondary)", fontSize: "0.9rem", marginTop: 8 }}>
-                <code>AlgoPayOracleV2</code> verifies the signature, policy, and replay lock. Your
-                consuming contract verifies the scoped context and grants the entitlement.
+                Your Algorand contract checks that authorization once and grants the pass, quota,
+                or action — with no double redemption.
               </p>
             </div>
           </div>
@@ -272,14 +277,14 @@ export default function HomePage() {
         <div className="ap-container">
           <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 16, marginBottom: 24, alignItems: "end" }}>
             <div style={{ maxWidth: "60ch" }}>
-              <div className="ap-kicker">Flagship example · Razorpay → AlgoPay → APC-2 → EntitlementPass</div>
+              <div className="ap-kicker">Under the hood · Razorpay → EntitlementPass</div>
               <h2 style={{ fontSize: "clamp(1.4rem, 2.4vw, 1.85rem)", marginTop: 6, letterSpacing: "-0.02em" }}>
-                From a verified Razorpay payment to an enforced Algorand entitlement
+                See the signed permission and contract check
               </h2>
               <p style={{ color: "var(--ink-secondary)", marginTop: 8 }}>
-                Instead of trusting a private database flag, AlgoPay binds the payment to a
-                specific Algorand app and beneficiary. Any relayer can submit the atomic group; only{" "}
-                <code>box.beneficiary</code> can redeem it.
+                Underneath the simple flow, AlgoPay binds the payment to one app and buyer inside an{" "}
+                <code>APC-2</code> credential (<code>AuthorizationContextV1</code>). Any relayer can
+                submit it; only the buyer can redeem the pass.
               </p>
             </div>
             <a href="#/examples" className="ap-btn ap-btn--secondary ap-btn--sm">

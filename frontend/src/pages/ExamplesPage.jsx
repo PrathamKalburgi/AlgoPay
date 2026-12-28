@@ -19,21 +19,26 @@ export default function ExamplesPage() {
         <div className="ap-container" style={{ display: "flex", flexDirection: "column", gap: 22 }}>
           <div className="ap-card" style={{ padding: 24 }}>
             <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 10, alignItems: "center", marginBottom: 10 }}>
-              <h2 style={{ fontSize: "1.3rem" }}>EntitlementPass (Flagship On-Chain Example)</h2>
-              <span className="ap-badge ap-badge--ok">PuyaPy · ARC-56 compiled</span>
+              <h2 style={{ fontSize: "1.3rem" }}>EntitlementPass — Digital Pass Example</h2>
+              <span className="ap-badge ap-badge--ok">Live on TestNet · #782329563</span>
             </div>
-            <p style={{ color: "var(--ink-secondary)", maxWidth: "72ch", marginBottom: 14 }}>
-              A consuming Algorand contract in{" "}
-              <code>examples/entitlement-pass/contracts/EntitlementPass.py</code> that verifies an
-              upstream <code>#782200127</code> atomic group call without modifying the oracle
-              contract:
+            <p style={{ color: "var(--ink)", fontSize: "0.98rem", maxWidth: "70ch", marginBottom: 14 }}>
+              A customer purchases a digital pass. The Algorand contract checks that the payment
+              authorization belongs to that customer, issues a non-transferable pass, allows only
+              that customer to redeem it, and supports revocation if the payment is refunded.
             </p>
-            <ul style={{ color: "var(--ink-secondary)", fontSize: "0.9rem", paddingLeft: 20, marginBottom: 16, display: "flex", flexDirection: "column", gap: 6 }}>
-              <li>Asserts <code>oracle_txn_index &lt; Txn.group_index</code> and exact selector <code>0x0e78889e</code> on <code>gtxn[oracle_txn_index].logs(0)</code>.</li>
-              <li>Reconstructs <code>AuthorizationContextV1</code> binary preimage on-chain with <code>Global.current_application_id.id</code> and raw 32-byte <code>beneficiary</code>.</li>
-              <li>Supports gasless relayers on <code>claim_entitlement()</code>; enforces <code>Txn.sender == box.beneficiary</code> on <code>redeem()</code>.</li>
-              <li>Non-transferable box record (<code>0.0517 ALGO</code> MBR) with admin/revoker-only <code>revoke()</code> for fiat refunds or chargebacks.</li>
-            </ul>
+            <details style={{ marginBottom: 16 }}>
+              <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "0.9rem", color: "var(--accent)", marginBottom: 10 }}>
+                Under the hood: contract checks &amp; atomic group details
+              </summary>
+              <ul style={{ color: "var(--ink-secondary)", fontSize: "0.9rem", paddingLeft: 20, display: "flex", flexDirection: "column", gap: 6 }}>
+                <li>Source: <code>examples/entitlement-pass/contracts/EntitlementPass.py</code> (compiled PuyaPy + ARC-56 artifacts).</li>
+                <li>Asserts <code>oracle_txn_index &lt; Txn.group_index</code> and exact selector <code>0x0e78889e</code> on <code>gtxn[oracle_txn_index].logs(0)</code>.</li>
+                <li>Reconstructs <code>AuthorizationContextV1</code> binary preimage on-chain with <code>Global.current_application_id.id</code> and raw 32-byte <code>beneficiary</code>.</li>
+                <li>Supports gasless relayers on <code>claim_entitlement()</code>; enforces <code>Txn.sender == box.beneficiary</code> and expiry on <code>redeem()</code>.</li>
+                <li>Non-transferable box record (<code>0.0517 ALGO</code> MBR) with admin/revoker-only <code>revoke()</code>.</li>
+              </ul>
+            </details>
             <CodeBlock
               filename="compile & parity test"
               code={`# Compiled artifacts live in examples/entitlement-pass/contracts/build/
