@@ -31,3 +31,22 @@ single-use, non-transferable, revocable entitlement** backed by an upstream
 > **Note:** Each entitlement box (`b"t:" + sha256(canonical_id)`, 89 bytes value) costs
 > `2,500 + 400 * (34 + 89) = 51,700 microALGO` (`0.0517 ALGO`) MBR. Fund the deployed
 > `EntitlementPass` app account before claiming passes.
+
+## Live TestNet Deployment & Verified Atomic-Group E2E
+
+- **Oracle App ID:** `#782200127` (unchanged)
+- **`EntitlementPass` App ID:** [`#782329563`](https://testnet.explorer.perawallet.app/application/782329563) (`SUQ6KSNAQNTSVEBGO5MSVG4EB5PFF4G4EX43KC5HS3IPTLAN6ECNCEK3KY`)
+- **Deploy TxID:** `QPHPRENEOUDKJ7F63FUHMI4HO6N24MIUY26OCXGROWUEFD3IEGZQ`
+- **Atomic Group #1 (gasless relayer ≠ beneficiary):**
+  - `gtxn[0]` (`#782200127.verify_payment`, Falcon-1024): `3NKDZZULQEPYGRFMEDGY5DVYB6W2AMIMCAKOZA542IIMFD33KFBQ`
+  - `gtxn[1]` (`#782329563.claim_entitlement`, round `70650268`): `6IHRDCA6X62LROHJ2OIEXO2OS4FTHQEK3Q3UR6ROG6A2LOVJUS6A` (`ACTIVE = 1`)
+  - Wrong-beneficiary `redeem()`: rejected on-chain
+  - Beneficiary `redeem()`: `SFD3RTXAAJ5YM3H7F4E4SNYIVEPO5Y3XR375CDOFPQW4J43I2OKA` (`REDEEMED = 2`)
+  - Double-redeem: rejected on-chain
+- **Atomic Group #2 & Revocation:**
+  - `gtxn[0]` (`#782200127.verify_payment`): `BL2WFRJZE2DXJGSCIFEPUDX2G45XNLGDNROJMX4HDOBWA27RBCHA`
+  - `gtxn[1]` (`#782329563.claim_entitlement`): `C2FW5FTNSKXYFMDJ6EJUGNYLF6Y4NM6VFJAHPA2KBPVEVZ77EDJQ`
+  - `revoke()`: `4PTHS5BDCL5UOT2XBKBB3KLWUL4Y64YV3GXTZJMNNYMQW5ZZ4CZA` (`REVOKED = 3`)
+  - Post-revoke `redeem()`: rejected on-chain
+
+Reproduce via `node examples/entitlement-pass/scripts/deploy_and_verify_testnet.mjs` (uses local TestNet secrets and a synthetic payment ID; does not call live Razorpay/Stripe APIs).

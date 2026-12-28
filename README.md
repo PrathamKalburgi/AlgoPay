@@ -10,7 +10,7 @@ External payment  →  Source-specific verification  →  Scoped authorization (
 
 AlgoPay does not replace Razorpay, Stripe, or x402 facilitators. It turns verified payment evidence from external rails into cryptographically signed, beneficiary-bound authorizations that Algorand smart contracts can enforce independently.
 
-**Live Links:** [Developer Platform & Console](https://algopay-oracle.vercel.app/) · [Backend API](https://algopay-oracle.onrender.com/health/live) · [TestNet Oracle `#782200127`](https://testnet.explorer.perawallet.app/application/782200127)
+**Live Links:** [Developer Platform & Console](https://algopay-oracle.vercel.app/) · [Backend API](https://algopay-oracle.onrender.com/health/live) · [TestNet Oracle `#782200127`](https://testnet.explorer.perawallet.app/application/782200127) · [TestNet `EntitlementPass` `#782329563`](https://testnet.explorer.perawallet.app/application/782329563)
 
 ---
 
