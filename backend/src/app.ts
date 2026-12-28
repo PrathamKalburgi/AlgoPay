@@ -176,6 +176,14 @@ function mapTransactionRow(row: SettlementRow, explorerBase: string) {
   };
 }
 
+function compileCorsOrigins(patterns: string[]): Array<string | RegExp> {
+  return patterns.map((p) => {
+    if (!p.includes("*")) return p;
+    const escaped = p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[a-z0-9-]+");
+    return new RegExp(`^${escaped}$`, "i");
+  });
+}
+
 export function createPublicApp(deps: PublicAppDeps): Express {
   const { env, orderStore, settlementRepo, queue, eventBus, metrics, oracleInfo } = deps;
   const logger = deps.logger ?? createRedactedLogger("api", { level: env.LOG_LEVEL });
@@ -188,7 +196,7 @@ export function createPublicApp(deps: PublicAppDeps): Express {
   // Trust the first reverse proxy hop (e.g. Render/Fly/NGINX) so req.ip reflects the real client IP.
   app.set("trust proxy", 1);
 
-  app.use(cors({ origin: env.ALLOWED_ORIGINS, methods: ["GET", "POST"] }));
+  app.use(cors({ origin: compileCorsOrigins(env.ALLOWED_ORIGINS), methods: ["GET", "POST"] }));
   app.use(createRequestContextMiddleware(logger));
 
   // Parse JSON only on non-webhook routes so `/webhook/*` preserves exact raw bytes.

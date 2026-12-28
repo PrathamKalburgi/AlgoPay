@@ -54,7 +54,7 @@ export default function DocsPage() {
               </p>
               <CodeBlock
                 filename="1. install & run bundled ESM example"
-                code={`npm install https://github.com/PrathamKalburgi/AlgoPay/releases/download/v2.2/algopayoracle-oracle-sdk-2.2.0.tgz
+                code={`npm install https://github.com/PrathamKalburgi/AlgoPay/releases/download/v2.3/algopayoracle-oracle-sdk-2.3.0.tgz
 
 # Or from a clone of the repo:
 node sdk/examples/quickstart.js`}

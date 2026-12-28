@@ -1,8 +1,8 @@
 {
   "name": "@algopayoracle/oracle-sdk",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "type": "module",
-  "description": "Algorand-backed payment attestation, hash-chained StatusReceipts, safe recovery, and Falcon-1024 verification SDK for x402 and paid APIs",
+  "description": "Developer infrastructure connecting external payment systems (Razorpay, Stripe, x402) to Algorand-enforced authorizations with scoped APC-2 and Falcon-1024 verification",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",

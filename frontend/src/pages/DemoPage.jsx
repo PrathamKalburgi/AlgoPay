@@ -18,7 +18,7 @@ import {
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 const DEMO_AMOUNT_MINOR = 10000; // ₹100.00 in paise
 const DEMO_CURRENCY = "INR";
-const FETCH_TIMEOUT_MS = 2500;
+const FETCH_TIMEOUT_MS = 15000;
 const LOCAL_ORACLE_KEY_ID_HEX = "5a11c0de" + "0".repeat(56);
 
 const SCENARIOS = [

@@ -44,7 +44,7 @@ const QUICKSTART_TABS = [
   {
     id: "install",
     label: "Install",
-    code: `npm install https://github.com/PrathamKalburgi/AlgoPay/releases/download/v2.2/algopayoracle-oracle-sdk-2.2.0.tgz`,
+    code: `npm install https://github.com/PrathamKalburgi/AlgoPay/releases/download/v2.3/algopayoracle-oracle-sdk-2.3.0.tgz`,
   },
   {
     id: "auth-ctx",
