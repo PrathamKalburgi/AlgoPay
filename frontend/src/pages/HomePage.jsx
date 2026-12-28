@@ -1,0 +1,346 @@
+import { useState } from "react";
+import CodeBlock from "../components/CodeBlock";
+
+const FLOW_RAILS = {
+  razorpay: {
+    label: "Razorpay",
+    step1Title: "Razorpay payment",
+    step1Badge: "Verified",
+    step1Meta: "INR payment · Webhook HMAC & API lookup verified",
+    step2Title: "APC-2 authorization",
+    step2Badge: "Signed",
+    step2Meta: "Application · Beneficiary · Action · Amount bound in metadata_hash",
+    step3Title: "Algorand entitlement",
+    step3Badge: "Enforced",
+    step3Meta: "Oracle #782200127 verified · Single-use replay protected",
+  },
+  x402: {
+    label: "x402",
+    step1Title: "x402 facilitator settlement",
+    step1Badge: "Settled",
+    step1Meta: "TestNet USDC (ASA 10458941) · /verify + /settle confirmed",
+    step2Title: "APC-2 authorization",
+    step2Badge: "Signed",
+    step2Meta: "Resource terms · Payer · Network · Provenance hash bound",
+    step3Title: "Algorand entitlement",
+    step3Badge: "Enforced",
+    step3Meta: "Oracle #782200127 verified · ARC-28 PaymentVerifiedV2 logged",
+  },
+  stripe: {
+    label: "Stripe",
+    step1Title: "Stripe PaymentIntent",
+    step1Badge: "Verified",
+    step1Meta: "amount_received · Webhook HMAC & GET status lookup",
+    step2Title: "APC-2 authorization",
+    step2Badge: "Signed",
+    step2Meta: "Application · Beneficiary · Action · Minor units bound",
+    step3Title: "Algorand entitlement",
+    step3Badge: "Enforced",
+    step3Meta: "Oracle #782200127 verified · Non-transferable box record",
+  },
+};
+
+const QUICKSTART_TABS = [
+  {
+    id: "install",
+    label: "Install",
+    code: `npm install https://github.com/PrathamKalburgi/AlgoPay/releases/download/v2.2/algopayoracle-oracle-sdk-2.2.0.tgz`,
+  },
+  {
+    id: "auth-ctx",
+    label: "Scoped Authorization",
+    code: `import {
+  hashAuthorizationContextHex,
+  hashPaymentProvenance,
+  computePaymentTermsFingerprint,
+} from "@algopayoracle/oracle-sdk";
+
+const termsFp = computePaymentTermsFingerprint({
+  method: "POST",
+  path: "/api/pass",
+  amount_minor: 5000,
+  currency: "INR",
+  payTo: "app:782200127",
+});
+
+const authContextHash = hashAuthorizationContextHex({
+  oracle_app_id: 782200127,
+  genesis_hash: genesisHashB64,
+  target_app_id: consumingAppId, // raw uint64 (0 for off-chain-only)
+  beneficiary: buyerAlgoAddress, // raw 32-byte pubkey in preimage
+  application_id: "app:entitlement-pass",
+  action: "pass:access",
+  currency: "INR",
+  amount_minor: 5000,
+  canonical_id: "razorpay:pay_XXXX",
+  payment_terms_fingerprint: termsFp,
+  provenance_hash: hashPaymentProvenance(provenance),
+  issued_at: nowSecs,
+  expires_at: nowSecs + 600,
+});`,
+  },
+  {
+    id: "razorpay",
+    label: "Razorpay Webhook",
+    code: `import { RazorpayAdapter } from "@algopayoracle/oracle-sdk/adapters";
+
+const adapter = new RazorpayAdapter({
+  keyId: process.env.RAZORPAY_KEY_ID,
+  keySecret: process.env.RAZORPAY_KEY_SECRET,
+  webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET,
+});
+
+app.post("/webhook/razorpay", async (req, res) => {
+  const result = adapter.parseWebhook(req.rawBody, req.headers);
+  if (!result.ok) return res.status(result.ignored ? 200 : 401).end();
+
+  // result.event -> normalized PaymentEventV2 (exact minor units)
+  // result.provenance -> verification_method, evidence_digest, raw_status
+  res.status(200).json({ ok: true, id: result.event.canonical_id });
+});`,
+  },
+  {
+    id: "verify-cli",
+    label: "Verify Bundle",
+    code: `npx algopay verify-bundle evidence.json \\
+  --expected-pubkey <ORACLE_PUBKEY_B64_OR_HEX> \\
+  --on-chain --expected-app-id 782200127`,
+  },
+];
+
+export default function HomePage() {
+  const [railKey, setRailKey] = useState("razorpay");
+  const rail = FLOW_RAILS[railKey];
+
+  return (
+    <>
+      {/* Hero */}
+      <section className="ap-hero">
+        <div className="ap-container ap-hero-grid">
+          <div>
+            <div className="ap-kicker">Developer infrastructure for Algorand</div>
+            <h1 className="ap-hero-title">Payments in. Verifiable authorizations out.</h1>
+            <p className="ap-hero-sub">
+              Connect external payment systems — Razorpay, Stripe, and x402 — to
+              Algorand-enforced applications with scoped, replay-protected authorizations.
+            </p>
+            <div className="ap-hero-actions">
+              <a href="#/docs" className="ap-btn ap-btn--primary">
+                Start building
+              </a>
+              <a href="#/integrations" className="ap-btn ap-btn--secondary">
+                Explore integrations
+              </a>
+              <a href="#/examples" className="ap-btn ap-btn--ghost">
+                View documentation →
+              </a>
+            </div>
+          </div>
+
+          <div className="ap-flow-panel" aria-label="Payment to Algorand authorization flow">
+            <div className="ap-flow-header">
+              <span>Example integration</span>
+              <span className="ap-badge ap-badge--ok">TestNet</span>
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="Preview payment rail"
+              style={{ display: "flex", gap: 6, marginBottom: 14, flexWrap: "wrap" }}
+            >
+              {Object.entries(FLOW_RAILS).map(([key, item]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={railKey === key}
+                  onClick={() => setRailKey(key)}
+                  className={
+                    railKey === key
+                      ? "ap-btn ap-btn--primary ap-btn--sm"
+                      : "ap-btn ap-btn--secondary ap-btn--sm"
+                  }
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="ap-flow-steps" role="tabpanel">
+              <div className="ap-flow-step">
+                <div>
+                  <div className="ap-flow-step-title">{rail.step1Title}</div>
+                  <div className="ap-flow-step-meta">{rail.step1Meta}</div>
+                </div>
+                <span className="ap-badge ap-badge--ok">{rail.step1Badge}</span>
+              </div>
+
+              <div className="ap-flow-connector">Verify · Sign · Authorize</div>
+
+              <div className="ap-flow-step">
+                <div>
+                  <div className="ap-flow-step-title">{rail.step2Title}</div>
+                  <div className="ap-flow-step-meta">{rail.step2Meta}</div>
+                </div>
+                <span className="ap-badge ap-badge--info">{rail.step2Badge}</span>
+              </div>
+
+              <div className="ap-flow-connector">Enforce · Grant · Verify</div>
+
+              <div className="ap-flow-step">
+                <div>
+                  <div className="ap-flow-step-title">{rail.step3Title}</div>
+                  <div className="ap-flow-step-meta">{rail.step3Meta}</div>
+                </div>
+                <span className="ap-badge ap-badge--ok">{rail.step3Badge}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 3-stage core architecture */}
+      <section className="ap-section">
+        <div className="ap-container">
+          <div style={{ maxWidth: "56ch", marginBottom: 28 }}>
+            <div className="ap-kicker">How it works</div>
+            <h2 style={{ fontSize: "clamp(1.45rem, 2.5vw, 1.9rem)", marginTop: 6, letterSpacing: "-0.02em" }}>
+              Cross-rail payments without trusting a private webhook database
+            </h2>
+            <p style={{ color: "var(--ink-secondary)", marginTop: 10 }}>
+              AlgoPay does not replace Razorpay, Stripe, or x402 facilitators. It turns their
+              verified payment evidence into scoped credentials that Algorand contracts can check
+              independently.
+            </p>
+          </div>
+
+          <div className="ap-grid-3">
+            <div className="ap-card" style={{ padding: 22 }}>
+              <div className="ap-kicker">1. Payment</div>
+              <h3 style={{ marginTop: 8, fontSize: "1.05rem" }}>Source-specific verification</h3>
+              <p style={{ color: "var(--ink-secondary)", fontSize: "0.9rem", marginTop: 8 }}>
+                Authenticate webhooks, run read-only status lookups, or verify x402 facilitator
+                settlements while preserving exact provenance and minor units.
+              </p>
+            </div>
+            <div className="ap-card" style={{ padding: 22 }}>
+              <div className="ap-kicker">2. AlgoPay</div>
+              <h3 style={{ marginTop: 8, fontSize: "1.05rem" }}>Scoped authorization</h3>
+              <p style={{ color: "var(--ink-secondary)", fontSize: "0.9rem", marginTop: 8 }}>
+                Bind <code>target_app_id</code>, <code>beneficiary</code>, <code>action</code>,{" "}
+                <code>amount_minor</code>, and provenance into <code>AuthorizationContextV1</code>{" "}
+                and sign an <code>APC-2</code> credential.
+              </p>
+            </div>
+            <div className="ap-card" style={{ padding: 22 }}>
+              <div className="ap-kicker">3. Algorand</div>
+              <h3 style={{ marginTop: 8, fontSize: "1.05rem" }}>On-chain enforcement</h3>
+              <p style={{ color: "var(--ink-secondary)", fontSize: "0.9rem", marginTop: 8 }}>
+                <code>AlgoPayOracleV2</code> verifies the signature, policy, and replay lock. Your
+                consuming contract verifies the scoped context and grants the entitlement.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Quickstart code */}
+      <section className="ap-section ap-section--white">
+        <div className="ap-container">
+          <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 16, marginBottom: 24, alignItems: "end" }}>
+            <div style={{ maxWidth: "54ch" }}>
+              <div className="ap-kicker">Quickstart</div>
+              <h2 style={{ fontSize: "clamp(1.4rem, 2.4vw, 1.85rem)", marginTop: 6, letterSpacing: "-0.02em" }}>
+                Add scoped payment verification in minutes
+              </h2>
+            </div>
+            <a href="#/examples" className="ap-btn ap-btn--secondary ap-btn--sm">
+              See EntitlementPass example →
+            </a>
+          </div>
+          <CodeBlock tabs={QUICKSTART_TABS} />
+        </div>
+      </section>
+
+      {/* Honest trust boundary table */}
+      <section className="ap-section">
+        <div className="ap-container">
+          <div style={{ maxWidth: "60ch", marginBottom: 22 }}>
+            <div className="ap-kicker">Trust model</div>
+            <h2 style={{ fontSize: "clamp(1.4rem, 2.4vw, 1.85rem)", marginTop: 6, letterSpacing: "-0.02em" }}>
+              What each layer verifies
+            </h2>
+            <p style={{ color: "var(--ink-secondary)", marginTop: 8 }}>
+              Algorand proves an authorized oracle committed an assertion at a confirmed round — not
+              that an off-chain bank transfer occurred independently.
+            </p>
+          </div>
+
+          <div className="ap-table-wrap">
+            <table className="ap-table">
+              <caption>Responsibility split across the deployed oracle contract and consuming apps</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Guarantee</th>
+                  <th scope="col">AlgoPayOracleV2 (#782200127)</th>
+                  <th scope="col">Consuming Algorand App</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Signature, oracle status &amp; expiry</td>
+                  <td><span className="ap-badge ap-badge--ok">Enforced on-chain</span></td>
+                  <td>Checks atomic oracle transaction succeeded</td>
+                </tr>
+                <tr>
+                  <td>Currency, min/max amount &amp; scheme policy</td>
+                  <td><span className="ap-badge ap-badge--ok">Enforced on-chain</span></td>
+                  <td>Asserts minimum required for entitlement</td>
+                </tr>
+                <tr>
+                  <td>Global replay lock (<code>r:</code> box)</td>
+                  <td><span className="ap-badge ap-badge--ok">Enforced on-chain</span></td>
+                  <td>Maintains single-use entitlement box</td>
+                </tr>
+                <tr>
+                  <td>Audience (<code>target_app_id</code>) &amp; <code>beneficiary</code></td>
+                  <td><span className="ap-badge ap-badge--warn">Opaque metadata_hash</span></td>
+                  <td><span className="ap-badge ap-badge--info">Must recompute &amp; assert hash</span></td>
+                </tr>
+                <tr>
+                  <td>Non-transferable &amp; revocable entitlement</td>
+                  <td>Not handled by oracle</td>
+                  <td><span className="ap-badge ap-badge--info">Enforced via app box + revoke()</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {/* Navigation cards */}
+      <section className="ap-section ap-section--white">
+        <div className="ap-container">
+          <div className="ap-grid-4">
+            {[
+              { title: "Docs", desc: "Install, architecture, scoping, and security notes.", href: "#/docs" },
+              { title: "Integrations", desc: "Razorpay, x402, Stripe, and custom adapters.", href: "#/integrations" },
+              { title: "API Reference", desc: "REST endpoints, request schemas, and error codes.", href: "#/api" },
+              { title: "Console", desc: "Overview, authorizations, verification tool, and governance.", href: "#/dashboard" },
+            ].map((item) => (
+              <a
+                key={item.title}
+                href={item.href}
+                className="ap-card"
+                style={{ padding: 20, textDecoration: "none", display: "flex", flexDirection: "column", gap: 6 }}
+              >
+                <div style={{ fontWeight: 600, fontSize: "1rem", color: "var(--ink)" }}>{item.title} →</div>
+                <div style={{ color: "var(--ink-secondary)", fontSize: "0.875rem" }}>{item.desc}</div>
+              </a>
+            ))}
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
