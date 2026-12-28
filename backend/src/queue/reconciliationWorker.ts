@@ -6,7 +6,7 @@ import { RECONCILIATION_QUEUE_NAME } from "./outboxPublisher.js";
 export type ReconciliationTopic = "reconcile-payment" | "reconcile-fulfillment";
 
 export interface ReconciliationJobData {
-  case_id: string;
+  case_id?: string;
   canonical_id?: string;
   attempt?: number;
 }
@@ -115,10 +115,17 @@ export async function processReconciliationJob(
   const baseBackoffMs = deps.baseBackoffMs ?? 5_000;
   const maxBackoffMs = deps.maxBackoffMs ?? 300_000;
 
-  const caseRecord = await deps.caseRepo.getCaseById(data.case_id);
+  const caseRecord = data.case_id
+    ? await deps.caseRepo.getCaseById(data.case_id)
+    : data.canonical_id
+      ? await deps.caseRepo.getCaseByCanonicalId(data.canonical_id)
+      : null;
   if (!caseRecord) {
-    deps.logger?.warn({ case_id: data.case_id, topic }, "reconciliation case not found");
-    return { action: "skipped", case_id: data.case_id };
+    deps.logger?.warn(
+      { case_id: data.case_id, canonical_id: data.canonical_id, topic },
+      "reconciliation case not found",
+    );
+    return { action: "skipped", case_id: data.case_id ?? data.canonical_id ?? "" };
   }
 
   if (topic === "reconcile-payment") {

@@ -382,6 +382,7 @@ export function createPublicApp(deps: PublicAppDeps): Express {
     anchoringEnabled: boolean;
   }) => {
     if (!deps.caseRepo || !deps.receiptSigner) return null;
+    const caseId = `case_${crypto.randomUUID().replace(/-/g, "")}`;
     const metaHex = bytesToHex(opts.event.metadata_hash);
     const termsFp = computePaymentTermsFingerprint({
       method: "POST",
@@ -391,8 +392,28 @@ export function createPublicApp(deps: PublicAppDeps): Express {
       payTo: env.ALGO_APP_ID ? `app:${env.ALGO_APP_ID}` : "offchain:backend",
       resource_request_hash: metaHex,
     });
-    return deps.caseRepo.createCaseWithReceipt(
+    const outboxJobs =
+      opts.paymentState === "SETTLEMENT_PENDING"
+        ? [
+            {
+              topic: "reconcile-payment" as const,
+              job_key: `reconcile-payment:${opts.event.canonical_id}:0`,
+              payload: { case_id: caseId, canonical_id: opts.event.canonical_id },
+            },
+          ]
+        : opts.paymentState === "SETTLED" && opts.anchoringEnabled
+          ? [
+              {
+                topic: "attest-settlement" as const,
+                job_key: `attest-settlement:${opts.event.canonical_id}:1`,
+                payload: { case_id: caseId, canonical_id: opts.event.canonical_id },
+              },
+            ]
+          : undefined;
+
+    const created = await deps.caseRepo.createCaseWithReceipt(
       {
+        case_id: caseId,
         idempotency_key: `pay:${opts.event.canonical_id}`,
         canonical_id: opts.event.canonical_id,
         provider: opts.event.provider,
@@ -429,19 +450,60 @@ export function createPublicApp(deps: PublicAppDeps): Express {
           action: opts.event.action,
           provenance: opts.provenance,
         },
-        outbox_jobs:
-          opts.paymentState === "SETTLEMENT_PENDING"
-            ? [
-                {
-                  topic: "reconcile-payment",
-                  job_key: `reconcile-payment:${opts.event.canonical_id}:0`,
-                  payload: { canonical_id: opts.event.canonical_id },
-                },
-              ]
-            : undefined,
+        outbox_jobs: outboxJobs,
       },
       deps.receiptSigner,
     );
+
+    // Bug #3 fix: if a case already existed as pending/unknown and an authoritative
+    // confirmation (e.g. captured webhook) arrives, transition it to SETTLED and enqueue
+    // attest-settlement atomically via the transactional outbox.
+    const existing = created.caseRecord;
+    const isPendingState =
+      existing.payment_state === "PREPARED" ||
+      existing.payment_state === "SUBMITTED" ||
+      existing.payment_state === "SETTLEMENT_PENDING" ||
+      existing.payment_state === "UNKNOWN" ||
+      existing.payment_state === "RECONCILING";
+    if (!created.created && opts.paymentState === "SETTLED" && isPendingState) {
+      const queueAttestation =
+        opts.anchoringEnabled &&
+        existing.attestation_state !== "CONFIRMED" &&
+        existing.attestation_state !== "SKIPPED_OFFCHAIN_ONLY" &&
+        existing.attestation_state !== "SUBMITTED";
+      const nextAttestation = queueAttestation ? "QUEUED" : existing.attestation_state;
+      await deps.caseRepo.appendEventAndReceipt(
+        {
+          case_id: existing.case_id,
+          event_type: "PAYMENT_SETTLED",
+          source: opts.source,
+          source_event_id: opts.sourceEventId,
+          payment_state: "SETTLED",
+          attestation_state: nextAttestation,
+          anchoring_enabled: opts.anchoringEnabled || existing.anchoring_enabled,
+          payload: {
+            provider: opts.event.provider,
+            amount_minor: opts.event.amount_minor,
+            currency: opts.event.currency,
+            action: opts.event.action,
+            provenance: opts.provenance,
+            transitioned_from: existing.payment_state,
+          },
+          outbox_jobs: queueAttestation
+            ? [
+                {
+                  topic: "attest-settlement",
+                  job_key: `attest-settlement:${opts.event.canonical_id}:1`,
+                  payload: { case_id: existing.case_id, canonical_id: opts.event.canonical_id },
+                },
+              ]
+            : undefined,
+        },
+        deps.receiptSigner,
+      );
+    }
+
+    return created;
   };
 
   // ── Client payment verification (server-bound order metadata) ───────────────
