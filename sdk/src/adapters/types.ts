@@ -2,10 +2,16 @@
  * Unified PaymentAdapter types for AlgoPay Oracle SDK v2.
  */
 
+import type { PaymentProvenance } from "../authContext.js";
 import type { PaymentEventV2 } from "../validate.js";
 
 export type ParseWebhookResult =
-  | { ok: true; event: PaymentEventV2 }
+  | {
+      ok: true;
+      event: PaymentEventV2;
+      provenance?: PaymentProvenance;
+      order_id?: string;
+    }
   | { ok: false; ignored: boolean; code: string; reason: string };
 
 export type HeaderMap = Record<string, string | string[] | undefined>;
@@ -13,6 +19,26 @@ export type HeaderMap = Record<string, string | string[] | undefined>;
 export interface PaymentAdapter {
   readonly provider: string;
   parseWebhook(rawBody: Buffer | string, headers: HeaderMap): ParseWebhookResult;
+}
+
+export interface PaymentStatusLookupResult {
+  status: "SETTLED" | "PENDING" | "FAILED" | "UNKNOWN";
+  source: string;
+  source_event_id: string;
+  provenance?: PaymentProvenance;
+  raw?: Record<string, unknown>;
+}
+
+/** Optional capability interface for providers that expose a read-only payment status API. */
+export interface StatusLookupAdapter {
+  readonly provider: string;
+  getPaymentStatus(paymentId: string): Promise<PaymentStatusLookupResult>;
+}
+
+/** Optional capability interface for providers that create server-side checkout orders. */
+export interface OrderCreator<TInput = unknown, TOutput = unknown> {
+  readonly provider: string;
+  createOrder(input: TInput): Promise<TOutput>;
 }
 
 export function getHeader(headers: HeaderMap, name: string): string | undefined {

@@ -103,6 +103,8 @@ async function main() {
 
   const redisClient = env.REDIS_URL ? new Redis(env.REDIS_URL, { maxRetriesPerRequest: null }) : null;
   const redisSub = env.REDIS_URL ? new Redis(env.REDIS_URL, { maxRetriesPerRequest: null }) : null;
+  redisClient?.on("error", (err) => logger.error({ err }, "redisClient error"));
+  redisSub?.on("error", (err) => logger.error({ err }, "redisSub error"));
 
   const orderStore = createOrderStore({
     redisClient: redisClient as never,
@@ -133,7 +135,8 @@ async function main() {
 
   let outboxDispatcher: BullMqOutboxDispatcher | null = null;
   let outboxPublisher: OutboxPublisher | null = null;
-  if (redisClient && pool) {
+  // Avoid running a duplicate OutboxPublisher when the embedded worker owns polling.
+  if (redisClient && pool && !env.RUN_EMBEDDED_WORKER) {
     outboxDispatcher = new BullMqOutboxDispatcher(redisClient);
     outboxPublisher = new OutboxPublisher({
       store: outboxStore,
@@ -191,6 +194,7 @@ async function main() {
   const stripeAdapter = env.STRIPE_WEBHOOK_SECRET
     ? new StripeAdapter({
         webhookSecret: env.STRIPE_WEBHOOK_SECRET,
+        apiKey: env.STRIPE_API_KEY ?? undefined,
         defaultAction: env.DEFAULT_ACTION,
       })
     : undefined;
@@ -316,13 +320,20 @@ async function main() {
         expectedGenesisHash: knownGh ?? undefined,
       });
     },
-    verifyOffchain: (proof) =>
-      proofVerifier.verifyOffchain(proof, {
-        expectedOraclePublicKey: signers.primary.publicKey,
-        expectedKeyId: signers.primary.keyId,
+    verifyOffchain: (proof) => {
+      const schemeId =
+        proof && typeof proof === "object" && "scheme_id" in proof
+          ? Number((proof as { scheme_id?: unknown }).scheme_id)
+          : undefined;
+      const selectedSigner =
+        schemeId === 4 && signers.hybrid ? signers.hybrid : signers.primary;
+      return proofVerifier.verifyOffchain(proof, {
+        expectedOraclePublicKey: selectedSigner.publicKey,
+        expectedKeyId: selectedSigner.keyId,
         expectedAppId: env.ALGO_APP_ID ?? undefined,
         expectedGenesisHash: knownGh ?? undefined,
-      }),
+      });
+    },
     readinessChecks: {
       checkAlgod:
         env.ALGOPAY_ANCHOR_ENABLED && clients

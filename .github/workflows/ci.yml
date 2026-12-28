@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  sdk:
+    name: SDK (build, typecheck, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build --workspace=@algopayoracle/oracle-sdk
+      - run: npm run typecheck --workspace=@algopayoracle/oracle-sdk
+      - run: npm test --workspace=@algopayoracle/oracle-sdk
+      - run: node sdk/examples/quickstart.js
+
+  backend:
+    name: Backend (build, typecheck, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build --workspace=@algopayoracle/oracle-sdk
+      - run: npm run build --workspace=algopay-oracle-backend
+      - run: npm test --workspace=algopay-oracle-backend
+
+  frontend:
+    name: Frontend (lint, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run lint --workspace=frontend
+      - run: npm run build --workspace=frontend
+
+  contracts-and-parity:
+    name: Contracts & AuthorizationContextV1 Parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci && npm run build --workspace=@algopayoracle/oracle-sdk
+      - run: pip install pytest algopy
+      - run: pytest examples/entitlement-pass/tests/test_auth_context_parity.py -v
+      - name: Read-only TestNet smoke (#782200127)
+        continue-on-error: true
+        run: pytest contracts/tests/test_testnet_smoke.py -v

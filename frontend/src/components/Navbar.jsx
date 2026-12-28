@@ -81,7 +81,7 @@ export default function Navbar({ page, network, headerTheme = "light" }) {
   };
 
   const isDark = headerTheme === "dark";
-  const networkText = network ? formatNetworkLabel(network).toUpperCase() : "OFF-CHAIN";
+  const networkText = network ? formatNetworkLabel(network).toUpperCase() : "CONNECTING";
 
   const navItems = [
     { label: "Home", href: "#/", active: page === "landing" },

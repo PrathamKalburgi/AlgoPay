@@ -49,7 +49,7 @@ Every case tracks money, delivery, and Algorand anchoring separately so one fail
 
 ![Verification Explorer](docs/images/verification-explorer-v2.png)
 
-Paste a full exported `EvidenceBundle` JSON, a standalone `StatusReceipt`, an `APC-2` payment proof, or a 52-character Algorand transaction ID to check signatures and hash links offline.
+Paste a full exported `EvidenceBundle` JSON, a standalone `StatusReceipt`, an `APC-2` payment proof, or a 52-character Algorand transaction ID. *(Note: the browser Explorer validates SHA-256 digest framing, chain links, and snapshots locally; run `npx algopay verify-bundle --expected-pubkey <key>` for full cryptographic Falcon-1024/Ed25519 signature verification.)*
 
 ### How It Fits Together
 
@@ -139,10 +139,10 @@ const check = verifier.verifyOffchain(receipt as never, {
 ### Verify an Exported Evidence Bundle from the CLI
 
 ```bash
-npx algopay verify-bundle algopay-evidence-case_01.json
+npx algopay verify-bundle algopay-evidence-case_01.json --expected-pubkey <ORACLE_PUBKEY_B64_OR_HEX>
 
 # Also verify the Algorand terminal proof on TestNet
-npx algopay verify-bundle algopay-evidence-case_01.json --on-chain --expected-app-id 782200127
+npx algopay verify-bundle algopay-evidence-case_01.json --expected-pubkey <ORACLE_PUBKEY_B64_OR_HEX> --on-chain --expected-app-id 782200127
 ```
 
 Browser apps can import `@algopayoracle/oracle-sdk/verify` (no Node built-ins or `algosdk` required).

@@ -901,11 +901,38 @@ describe("CLI algopay verify-bundle", () => {
 
     const cliPath = resolve(__dirname, "../bin/algopay.js");
     const validFile = makeTempFile("valid.json", JSON.stringify(bundle));
-    const ok = spawnSync(process.execPath, [cliPath, "verify-bundle", validFile], {
+    const pubB64 = bytesToBase64(signer.publicKey);
+
+    // Fail closed without --expected-pubkey
+    const unpinned = spawnSync(process.execPath, [cliPath, "verify-bundle", validFile], {
       encoding: "utf8",
     });
+    expect(unpinned.status).toBe(1);
+    expect(unpinned.stdout + unpinned.stderr).toMatch(/expectedOraclePublicKey is required/i);
+
+    // Pass with pinned --expected-pubkey
+    const ok = spawnSync(
+      process.execPath,
+      [cliPath, "verify-bundle", validFile, "--expected-pubkey", pubB64],
+      { encoding: "utf8" },
+    );
     expect(ok.status).toBe(0);
     expect(ok.stdout).toMatch(/VALID/i);
+
+    // Explicit debug opt-in allowed with loud warning
+    const selfKey = spawnSync(
+      process.execPath,
+      [cliPath, "verify-bundle", validFile, "--allow-untrusted-self-key"],
+      { encoding: "utf8" },
+    );
+    expect(selfKey.status).toBe(0);
+    expect(selfKey.stdout).toMatch(/UNTRUSTED SELF-KEY/i);
+
+    // Direct API fails closed without expectedOraclePublicKey
+    expect(verifyEvidenceBundle(bundle).valid).toBe(false);
+    expect(
+      verifyEvidenceBundle(bundle, { allowUntrustedSelfKey: true }).valid,
+    ).toBe(true);
 
     const badFile = makeTempFile(
       "bad.json",
@@ -914,10 +941,12 @@ describe("CLI algopay verify-bundle", () => {
         projection: { ...bundle.projection, payment_state: "SETTLED" },
       }),
     );
-    const bad = spawnSync(process.execPath, [cliPath, "verify-bundle", badFile], {
-      encoding: "utf8",
-    });
+    const bad = spawnSync(
+      process.execPath,
+      [cliPath, "verify-bundle", badFile, "--expected-pubkey", pubB64],
+      { encoding: "utf8" },
+    );
     expect(bad.status).toBe(1);
     expect(bad.stdout + bad.stderr).toMatch(/INVALID|FAIL/i);
-  });
+  }, 15_000);
 });

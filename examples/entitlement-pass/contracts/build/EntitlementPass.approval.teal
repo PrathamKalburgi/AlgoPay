@@ -1,0 +1,912 @@
+#pragma version 11
+#pragma typetrack false
+
+// algopy.arc4.ARC4Contract.approval_program() -> uint64:
+main:
+    intcblock 0 2 32 1
+    bytecblock "oracle_app_id" 0x "required_action" "required_currency" 0x743a "admin" "revoker" "genesis_hash" "application_id" "min_amount_minor"
+    txn ApplicationID
+    bnz main_after_if_else@2
+    // examples/entitlement-pass/contracts/EntitlementPass.py:76
+    // self.admin = Account()
+    bytec 5 // "admin"
+    global ZeroAddress
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:77
+    // self.revoker = Account()
+    bytec 6 // "revoker"
+    global ZeroAddress
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:78
+    // self.oracle_app_id = UInt64(0)
+    bytec_0 // "oracle_app_id"
+    intc_0 // 0
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:79
+    // self.genesis_hash = Bytes()
+    bytec 7 // "genesis_hash"
+    bytec_1 // 0x
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:80
+    // self.application_id = Bytes()
+    bytec 8 // "application_id"
+    bytec_1 // 0x
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:81
+    // self.required_action = Bytes()
+    bytec_2 // "required_action"
+    bytec_1 // 0x
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:82
+    // self.required_currency = Bytes()
+    bytec_3 // "required_currency"
+    bytec_1 // 0x
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:83
+    // self.min_amount_minor = UInt64(0)
+    bytec 9 // "min_amount_minor"
+    intc_0 // 0
+    app_global_put
+
+main_after_if_else@2:
+    // examples/entitlement-pass/contracts/EntitlementPass.py:74
+    // class EntitlementPass(ARC4Contract):
+    txn OnCompletion
+    !
+    assert
+    txn ApplicationID
+    bz main_create_NoOp@10
+    pushbytess 0x8e6049e8 0x5455fa75 0xdf348d3f 0xa3ef6517 // method "claim_entitlement(uint64,address,string,uint64,uint64,uint64,byte[32],byte[32],byte[32])void", method "redeem(string)void", method "revoke(string,byte[32])void", method "get_entitlement(string)(address,uint64,uint64,uint64,uint64,byte[32])"
+    txna ApplicationArgs 0
+    match claim_entitlement redeem revoke get_entitlement
+    err
+
+main_create_NoOp@10:
+    // examples/entitlement-pass/contracts/EntitlementPass.py:74
+    // class EntitlementPass(ARC4Contract):
+    pushbytes 0xb8b91f4b // method "create(uint64,byte[32],string,string,byte[3],uint64,address)void"
+    txna ApplicationArgs 0
+    match create
+    err
+
+
+// EntitlementPass._encode_len16(data: bytes) -> bytes:
+_encode_len16:
+    // examples/entitlement-pass/contracts/EntitlementPass.py:60-61
+    // @subroutine
+    // def _encode_len16(data: Bytes) -> Bytes:
+    proto 1 1
+    // examples/entitlement-pass/contracts/EntitlementPass.py:62
+    // return op.extract(op.itob(data.length), 6, 2) + data
+    frame_dig -1
+    len
+    itob
+    extract 6 2
+    frame_dig -1
+    concat
+    retsub
+
+
+// EntitlementPass._extract_arc4_string(log_bytes: bytes, rel_offset_pos: uint64) -> bytes:
+_extract_arc4_string:
+    // examples/entitlement-pass/contracts/EntitlementPass.py:65-66
+    // @subroutine
+    // def _extract_arc4_string(log_bytes: Bytes, rel_offset_pos: UInt64) -> Bytes:
+    proto 2 1
+    // examples/entitlement-pass/contracts/EntitlementPass.py:68
+    // rel_off = op.btoi(op.extract(log_bytes, rel_offset_pos, 2))
+    frame_dig -2
+    frame_dig -1
+    extract_uint16
+    // examples/entitlement-pass/contracts/EntitlementPass.py:69
+    // abs_pos = UInt64(4) + rel_off
+    pushint 4
+    +
+    // examples/entitlement-pass/contracts/EntitlementPass.py:70
+    // str_len = op.btoi(op.extract(log_bytes, abs_pos, 2))
+    frame_dig -2
+    dig 1
+    extract_uint16
+    // examples/entitlement-pass/contracts/EntitlementPass.py:71
+    // return op.extract(log_bytes, abs_pos + UInt64(2), str_len)
+    swap
+    intc_1 // 2
+    +
+    frame_dig -2
+    swap
+    uncover 2
+    extract3
+    retsub
+
+
+// EntitlementPass.EntitlementPass.create[routing]() -> void:
+create:
+    // examples/entitlement-pass/contracts/EntitlementPass.py:86
+    // @arc4.abimethod(create="require")
+    txna ApplicationArgs 1
+    dup
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    txna ApplicationArgs 2
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    txna ApplicationArgs 3
+    dup
+    intc_0 // 0
+    extract_uint16 // on error: invalid array length header
+    intc_1 // 2
+    +
+    dig 1
+    len
+    ==
+    assert // invalid number of bytes for arc4.dynamic_array<arc4.uint8>
+    txna ApplicationArgs 4
+    dup
+    intc_0 // 0
+    extract_uint16 // on error: invalid array length header
+    intc_1 // 2
+    +
+    dig 1
+    len
+    ==
+    assert // invalid number of bytes for arc4.dynamic_array<arc4.uint8>
+    txna ApplicationArgs 5
+    dup
+    len
+    pushint 3
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 3>
+    txna ApplicationArgs 6
+    dup
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    txna ApplicationArgs 7
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    // examples/entitlement-pass/contracts/EntitlementPass.py:97
+    // assert oracle_app_id.as_uint64() > UInt64(0), "oracle_app_id must be positive"
+    uncover 6
+    btoi
+    dup
+    assert // oracle_app_id must be positive
+    // examples/entitlement-pass/contracts/EntitlementPass.py:98
+    // self.admin = Txn.sender
+    bytec 5 // "admin"
+    txn Sender
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:99
+    // self.revoker = revoker.native
+    bytec 6 // "revoker"
+    uncover 2
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:100
+    // self.oracle_app_id = oracle_app_id.as_uint64()
+    bytec_0 // "oracle_app_id"
+    swap
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:101
+    // self.genesis_hash = genesis_hash.bytes
+    bytec 7 // "genesis_hash"
+    uncover 5
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:102
+    // self.application_id = application_id.native.bytes
+    uncover 3
+    extract 2 0
+    bytec 8 // "application_id"
+    swap
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:103
+    // self.required_action = required_action.native.bytes
+    uncover 2
+    extract 2 0
+    bytec_2 // "required_action"
+    swap
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:104
+    // self.required_currency = required_currency.bytes
+    bytec_3 // "required_currency"
+    uncover 2
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:105
+    // self.min_amount_minor = min_amount_minor.as_uint64()
+    btoi
+    bytec 9 // "min_amount_minor"
+    swap
+    app_global_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:86
+    // @arc4.abimethod(create="require")
+    intc_3 // 1
+    return
+
+
+// EntitlementPass.EntitlementPass.claim_entitlement[routing]() -> void:
+claim_entitlement:
+    // examples/entitlement-pass/contracts/EntitlementPass.py:107
+    // @arc4.abimethod
+    txna ApplicationArgs 1
+    dup
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    txna ApplicationArgs 2
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    txna ApplicationArgs 3
+    dup
+    intc_0 // 0
+    extract_uint16 // on error: invalid array length header
+    intc_1 // 2
+    +
+    dig 1
+    len
+    ==
+    assert // invalid number of bytes for arc4.dynamic_array<arc4.uint8>
+    txna ApplicationArgs 4
+    dup
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    txna ApplicationArgs 5
+    dup
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    txna ApplicationArgs 6
+    dup
+    len
+    pushint 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    txna ApplicationArgs 7
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    txna ApplicationArgs 8
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    txna ApplicationArgs 9
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    // examples/entitlement-pass/contracts/EntitlementPass.py:126
+    // idx = oracle_txn_index.as_uint64()
+    uncover 8
+    btoi
+    // examples/entitlement-pass/contracts/EntitlementPass.py:127-128
+    // # Refinement #1: oracle verification txn must strictly precede this call in the group.
+    // assert idx < Txn.group_index, "oracle_txn_index must precede claim_entitlement"
+    dup
+    txn GroupIndex
+    <
+    assert // oracle_txn_index must precede claim_entitlement
+    // examples/entitlement-pass/contracts/EntitlementPass.py:130
+    // oracle_txn = gtxn.ApplicationCallTransaction(idx)
+    dup
+    gtxns TypeEnum
+    pushint 6 // appl
+    ==
+    assert // transaction type is appl
+    // examples/entitlement-pass/contracts/EntitlementPass.py:131
+    // assert oracle_txn.app_id.id == self.oracle_app_id, "unexpected oracle app_id"
+    dup
+    gtxns ApplicationID
+    intc_0 // 0
+    bytec_0 // "oracle_app_id"
+    app_global_get_ex
+    assert // check self.oracle_app_id exists
+    ==
+    assert // unexpected oracle app_id
+    // examples/entitlement-pass/contracts/EntitlementPass.py:132
+    // assert oracle_txn.on_completion == OnCompleteAction.NoOp, "oracle txn must be NoOp"
+    dup
+    gtxns OnCompletion
+    !
+    assert // oracle txn must be NoOp
+    // examples/entitlement-pass/contracts/EntitlementPass.py:134-135
+    // # Refinement #1: check exact 4-byte ARC-28 selector on logs(0) — NEVER last_log.
+    // assert oracle_txn.num_logs > UInt64(0), "oracle txn emitted no logs"
+    dup
+    gtxns NumLogs
+    assert // oracle txn emitted no logs
+    // examples/entitlement-pass/contracts/EntitlementPass.py:136
+    // log0 = oracle_txn.logs(UInt64(0))
+    gtxnsa Logs 0
+    // examples/entitlement-pass/contracts/EntitlementPass.py:137
+    // assert log0.length >= UInt64(108), "PaymentVerifiedV2 log too short"
+    dup
+    len
+    pushint 108
+    >=
+    assert // PaymentVerifiedV2 log too short
+    // examples/entitlement-pass/contracts/EntitlementPass.py:138
+    // assert op.extract(log0, 0, 4) == PAYMENT_VERIFIED_V2_SELECTOR, "unexpected ARC-28 event selector"
+    dup
+    extract 0 4
+    pushbytes 0x0e78889e
+    ==
+    assert // unexpected ARC-28 event selector
+    // examples/entitlement-pass/contracts/EntitlementPass.py:140-141
+    // # Parse fixed-head fields (tuple body starts at byte 4).
+    // log_currency = op.extract(log0, 8, 3)
+    dup
+    extract 8 3
+    // examples/entitlement-pass/contracts/EntitlementPass.py:142
+    // log_amount_minor = op.btoi(op.extract(log0, 11, 8))
+    dig 1
+    pushint 11
+    extract_uint64
+    // examples/entitlement-pass/contracts/EntitlementPass.py:143
+    // log_timestamp = op.btoi(op.extract(log0, 19, 8))
+    dig 2
+    pushint 19
+    extract_uint64
+    // examples/entitlement-pass/contracts/EntitlementPass.py:144
+    // log_expires_at = op.btoi(op.extract(log0, 27, 8))
+    dig 3
+    pushint 27
+    extract_uint64
+    // examples/entitlement-pass/contracts/EntitlementPass.py:145
+    // log_metadata_hash = op.extract(log0, 68, 32)
+    dig 4
+    extract 68 32
+    // examples/entitlement-pass/contracts/EntitlementPass.py:146
+    // log_canonical_id = _extract_arc4_string(log0, UInt64(4))
+    dig 5
+    pushint 4
+    callsub _extract_arc4_string
+    // examples/entitlement-pass/contracts/EntitlementPass.py:147
+    // log_action = _extract_arc4_string(log0, UInt64(6))
+    uncover 6
+    pushint 6
+    callsub _extract_arc4_string
+    // examples/entitlement-pass/contracts/EntitlementPass.py:149
+    // cid_bytes = canonical_id.native.bytes
+    uncover 13
+    extract 2 0
+    // examples/entitlement-pass/contracts/EntitlementPass.py:150
+    // amt = amount_minor.as_uint64()
+    dig 13
+    btoi
+    // examples/entitlement-pass/contracts/EntitlementPass.py:151
+    // ts = issued_at.as_uint64()
+    dig 13
+    btoi
+    // examples/entitlement-pass/contracts/EntitlementPass.py:152
+    // exp = expires_at.as_uint64()
+    dig 13
+    btoi
+    // examples/entitlement-pass/contracts/EntitlementPass.py:154
+    // assert log_canonical_id == cid_bytes, "canonical_id mismatch"
+    uncover 5
+    dig 4
+    ==
+    assert // canonical_id mismatch
+    // examples/entitlement-pass/contracts/EntitlementPass.py:155
+    // assert log_action == self.required_action, "action mismatch"
+    intc_0 // 0
+    bytec_2 // "required_action"
+    app_global_get_ex
+    assert // check self.required_action exists
+    uncover 5
+    ==
+    assert // action mismatch
+    // examples/entitlement-pass/contracts/EntitlementPass.py:156
+    // assert log_currency == self.required_currency, "currency mismatch"
+    intc_0 // 0
+    bytec_3 // "required_currency"
+    app_global_get_ex
+    assert // check self.required_currency exists
+    uncover 9
+    ==
+    assert // currency mismatch
+    // examples/entitlement-pass/contracts/EntitlementPass.py:157
+    // assert log_amount_minor == amt, "amount_minor mismatch"
+    uncover 7
+    dig 3
+    ==
+    assert // amount_minor mismatch
+    // examples/entitlement-pass/contracts/EntitlementPass.py:158
+    // assert amt >= self.min_amount_minor, "amount below entitlement minimum"
+    intc_0 // 0
+    bytec 9 // "min_amount_minor"
+    app_global_get_ex
+    assert // check self.min_amount_minor exists
+    dig 3
+    <=
+    assert // amount below entitlement minimum
+    // examples/entitlement-pass/contracts/EntitlementPass.py:159
+    // assert log_timestamp == ts, "issued_at mismatch"
+    uncover 6
+    dig 2
+    ==
+    assert // issued_at mismatch
+    // examples/entitlement-pass/contracts/EntitlementPass.py:160
+    // assert log_expires_at == exp, "expires_at mismatch"
+    uncover 5
+    dig 1
+    ==
+    assert // expires_at mismatch
+    // examples/entitlement-pass/contracts/EntitlementPass.py:165
+    // + op.itob(self.oracle_app_id)
+    intc_0 // 0
+    bytec_0 // "oracle_app_id"
+    app_global_get_ex
+    assert // check self.oracle_app_id exists
+    itob
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    pushbytes 0x416c676f5061793a41757468436f6e746578743a76313a
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164-165
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    // + op.itob(self.oracle_app_id)
+    swap
+    concat
+    // examples/entitlement-pass/contracts/EntitlementPass.py:166
+    // + self.genesis_hash
+    intc_0 // 0
+    bytec 7 // "genesis_hash"
+    app_global_get_ex
+    assert // check self.genesis_hash exists
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164-166
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    // + op.itob(self.oracle_app_id)
+    // + self.genesis_hash
+    concat
+    // examples/entitlement-pass/contracts/EntitlementPass.py:167
+    // + op.itob(Global.current_application_id.id)
+    global CurrentApplicationID
+    itob
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164-167
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    // + op.itob(self.oracle_app_id)
+    // + self.genesis_hash
+    // + op.itob(Global.current_application_id.id)
+    concat
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164-168
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    // + op.itob(self.oracle_app_id)
+    // + self.genesis_hash
+    // + op.itob(Global.current_application_id.id)
+    // + beneficiary.bytes
+    dig 12
+    concat
+    // examples/entitlement-pass/contracts/EntitlementPass.py:169
+    // + _encode_len16(self.application_id)
+    intc_0 // 0
+    bytec 8 // "application_id"
+    app_global_get_ex
+    assert // check self.application_id exists
+    callsub _encode_len16
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164-169
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    // + op.itob(self.oracle_app_id)
+    // + self.genesis_hash
+    // + op.itob(Global.current_application_id.id)
+    // + beneficiary.bytes
+    // + _encode_len16(self.application_id)
+    concat
+    // examples/entitlement-pass/contracts/EntitlementPass.py:170
+    // + _encode_len16(self.required_action)
+    intc_0 // 0
+    bytec_2 // "required_action"
+    app_global_get_ex
+    assert // check self.required_action exists
+    callsub _encode_len16
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164-170
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    // + op.itob(self.oracle_app_id)
+    // + self.genesis_hash
+    // + op.itob(Global.current_application_id.id)
+    // + beneficiary.bytes
+    // + _encode_len16(self.application_id)
+    // + _encode_len16(self.required_action)
+    concat
+    // examples/entitlement-pass/contracts/EntitlementPass.py:171
+    // + self.required_currency
+    intc_0 // 0
+    bytec_3 // "required_currency"
+    app_global_get_ex
+    assert // check self.required_currency exists
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164-171
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    // + op.itob(self.oracle_app_id)
+    // + self.genesis_hash
+    // + op.itob(Global.current_application_id.id)
+    // + beneficiary.bytes
+    // + _encode_len16(self.application_id)
+    // + _encode_len16(self.required_action)
+    // + self.required_currency
+    concat
+    // examples/entitlement-pass/contracts/EntitlementPass.py:172
+    // + op.itob(amt)
+    uncover 3
+    itob
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164-172
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    // + op.itob(self.oracle_app_id)
+    // + self.genesis_hash
+    // + op.itob(Global.current_application_id.id)
+    // + beneficiary.bytes
+    // + _encode_len16(self.application_id)
+    // + _encode_len16(self.required_action)
+    // + self.required_currency
+    // + op.itob(amt)
+    concat
+    // examples/entitlement-pass/contracts/EntitlementPass.py:173
+    // + _encode_len16(cid_bytes)
+    dig 3
+    callsub _encode_len16
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164-173
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    // + op.itob(self.oracle_app_id)
+    // + self.genesis_hash
+    // + op.itob(Global.current_application_id.id)
+    // + beneficiary.bytes
+    // + _encode_len16(self.application_id)
+    // + _encode_len16(self.required_action)
+    // + self.required_currency
+    // + op.itob(amt)
+    // + _encode_len16(cid_bytes)
+    concat
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164-174
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    // + op.itob(self.oracle_app_id)
+    // + self.genesis_hash
+    // + op.itob(Global.current_application_id.id)
+    // + beneficiary.bytes
+    // + _encode_len16(self.application_id)
+    // + _encode_len16(self.required_action)
+    // + self.required_currency
+    // + op.itob(amt)
+    // + _encode_len16(cid_bytes)
+    // + payment_terms_fingerprint.bytes
+    uncover 7
+    concat
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164-175
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    // + op.itob(self.oracle_app_id)
+    // + self.genesis_hash
+    // + op.itob(Global.current_application_id.id)
+    // + beneficiary.bytes
+    // + _encode_len16(self.application_id)
+    // + _encode_len16(self.required_action)
+    // + self.required_currency
+    // + op.itob(amt)
+    // + _encode_len16(cid_bytes)
+    // + payment_terms_fingerprint.bytes
+    // + merchant_metadata_hash.bytes
+    uncover 6
+    concat
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164-176
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    // + op.itob(self.oracle_app_id)
+    // + self.genesis_hash
+    // + op.itob(Global.current_application_id.id)
+    // + beneficiary.bytes
+    // + _encode_len16(self.application_id)
+    // + _encode_len16(self.required_action)
+    // + self.required_currency
+    // + op.itob(amt)
+    // + _encode_len16(cid_bytes)
+    // + payment_terms_fingerprint.bytes
+    // + merchant_metadata_hash.bytes
+    // + provenance_hash.bytes
+    uncover 5
+    concat
+    // examples/entitlement-pass/contracts/EntitlementPass.py:177
+    // + op.itob(ts)
+    uncover 2
+    itob
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164-177
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    // + op.itob(self.oracle_app_id)
+    // + self.genesis_hash
+    // + op.itob(Global.current_application_id.id)
+    // + beneficiary.bytes
+    // + _encode_len16(self.application_id)
+    // + _encode_len16(self.required_action)
+    // + self.required_currency
+    // + op.itob(amt)
+    // + _encode_len16(cid_bytes)
+    // + payment_terms_fingerprint.bytes
+    // + merchant_metadata_hash.bytes
+    // + provenance_hash.bytes
+    // + op.itob(ts)
+    concat
+    // examples/entitlement-pass/contracts/EntitlementPass.py:178
+    // + op.itob(exp)
+    swap
+    itob
+    // examples/entitlement-pass/contracts/EntitlementPass.py:164-178
+    // Bytes(AUTH_CONTEXT_DOMAIN)
+    // + op.itob(self.oracle_app_id)
+    // + self.genesis_hash
+    // + op.itob(Global.current_application_id.id)
+    // + beneficiary.bytes
+    // + _encode_len16(self.application_id)
+    // + _encode_len16(self.required_action)
+    // + self.required_currency
+    // + op.itob(amt)
+    // + _encode_len16(cid_bytes)
+    // + payment_terms_fingerprint.bytes
+    // + merchant_metadata_hash.bytes
+    // + provenance_hash.bytes
+    // + op.itob(ts)
+    // + op.itob(exp)
+    concat
+    // examples/entitlement-pass/contracts/EntitlementPass.py:180
+    // expected_hash = op.sha256(preimage)
+    sha256
+    // examples/entitlement-pass/contracts/EntitlementPass.py:181
+    // assert log_metadata_hash == expected_hash, "AuthorizationContextV1 metadata_hash mismatch"
+    uncover 2
+    ==
+    assert // AuthorizationContextV1 metadata_hash mismatch
+    // examples/entitlement-pass/contracts/EntitlementPass.py:183
+    // box_key = op.sha256(cid_bytes)
+    sha256
+    // examples/entitlement-pass/contracts/EntitlementPass.py:184
+    // assert box_key not in self.entitlements, "entitlement already claimed"
+    bytec 4 // 0x743a
+    swap
+    concat
+    dup
+    box_len
+    bury 1
+    !
+    assert // entitlement already claimed
+    // examples/entitlement-pass/contracts/EntitlementPass.py:189
+    // status=arc4.UInt64(STATUS_ACTIVE),
+    intc_3 // 1
+    itob
+    // examples/entitlement-pass/contracts/EntitlementPass.py:192
+    // reason_hash=Bytes32.from_bytes(op.bzero(32)),
+    intc_2 // 32
+    bzero
+    // examples/entitlement-pass/contracts/EntitlementPass.py:186-193
+    // self.entitlements[box_key] = EntitlementRecord(
+    //     beneficiary=beneficiary,
+    //     amount_minor=amount_minor,
+    //     status=arc4.UInt64(STATUS_ACTIVE),
+    //     issued_at=issued_at,
+    //     expires_at=expires_at,
+    //     reason_hash=Bytes32.from_bytes(op.bzero(32)),
+    // )
+    uncover 6
+    uncover 6
+    concat
+    uncover 2
+    concat
+    uncover 4
+    concat
+    uncover 3
+    concat
+    swap
+    concat
+    box_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:107
+    // @arc4.abimethod
+    intc_3 // 1
+    return
+
+
+// EntitlementPass.EntitlementPass.redeem[routing]() -> void:
+redeem:
+    // examples/entitlement-pass/contracts/EntitlementPass.py:195
+    // @arc4.abimethod
+    txna ApplicationArgs 1
+    dup
+    intc_0 // 0
+    extract_uint16 // on error: invalid array length header
+    intc_1 // 2
+    +
+    dig 1
+    len
+    ==
+    assert // invalid number of bytes for arc4.dynamic_array<arc4.uint8>
+    // examples/entitlement-pass/contracts/EntitlementPass.py:198
+    // box_key = op.sha256(canonical_id.native.bytes)
+    extract 2 0
+    sha256
+    // examples/entitlement-pass/contracts/EntitlementPass.py:199
+    // assert box_key in self.entitlements, "entitlement not found"
+    bytec 4 // 0x743a
+    swap
+    concat
+    dup
+    box_len
+    bury 1
+    assert // entitlement not found
+    // examples/entitlement-pass/contracts/EntitlementPass.py:200
+    // rec = self.entitlements[box_key].copy()
+    dup
+    box_get
+    pop
+    // examples/entitlement-pass/contracts/EntitlementPass.py:201
+    // assert Txn.sender == rec.beneficiary.native, "only beneficiary may redeem"
+    txn Sender
+    dig 1
+    extract 0 32
+    ==
+    assert // only beneficiary may redeem
+    // examples/entitlement-pass/contracts/EntitlementPass.py:202
+    // assert rec.status.as_uint64() == STATUS_ACTIVE, "entitlement is not active"
+    pushint 40
+    extract_uint64
+    intc_3 // 1
+    ==
+    assert // entitlement is not active
+    // examples/entitlement-pass/contracts/EntitlementPass.py:203
+    // rec.status = arc4.UInt64(STATUS_REDEEMED)
+    intc_1 // 2
+    itob
+    // examples/entitlement-pass/contracts/EntitlementPass.py:203-204
+    // rec.status = arc4.UInt64(STATUS_REDEEMED)
+    // self.entitlements[box_key] = rec.copy()
+    pushint 40
+    swap
+    box_replace // on error: index out of bounds
+    // examples/entitlement-pass/contracts/EntitlementPass.py:195
+    // @arc4.abimethod
+    intc_3 // 1
+    return
+
+
+// EntitlementPass.EntitlementPass.revoke[routing]() -> void:
+revoke:
+    // examples/entitlement-pass/contracts/EntitlementPass.py:206
+    // @arc4.abimethod
+    txna ApplicationArgs 1
+    dupn 2
+    intc_0 // 0
+    extract_uint16 // on error: invalid array length header
+    intc_1 // 2
+    +
+    swap
+    len
+    ==
+    assert // invalid number of bytes for arc4.dynamic_array<arc4.uint8>
+    txna ApplicationArgs 2
+    dup
+    len
+    intc_2 // 32
+    ==
+    assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
+    // examples/entitlement-pass/contracts/EntitlementPass.py:214
+    // Txn.sender == self.admin or Txn.sender == self.revoker
+    txn Sender
+    intc_0 // 0
+    bytec 5 // "admin"
+    app_global_get_ex
+    assert // check self.admin exists
+    ==
+    bnz revoke_bool_true@3
+    txn Sender
+    intc_0 // 0
+    bytec 6 // "revoker"
+    app_global_get_ex
+    assert // check self.revoker exists
+    ==
+    bz revoke_bool_false@4
+
+revoke_bool_true@3:
+    intc_3 // 1
+
+revoke_bool_merge@5:
+    // examples/entitlement-pass/contracts/EntitlementPass.py:213-215
+    // assert (
+    //     Txn.sender == self.admin or Txn.sender == self.revoker
+    // ), "only admin or revoker may revoke"
+    assert // only admin or revoker may revoke
+    // examples/entitlement-pass/contracts/EntitlementPass.py:216
+    // box_key = op.sha256(canonical_id.native.bytes)
+    swap
+    extract 2 0
+    sha256
+    // examples/entitlement-pass/contracts/EntitlementPass.py:217
+    // assert box_key in self.entitlements, "entitlement not found"
+    bytec 4 // 0x743a
+    swap
+    concat
+    dup
+    box_len
+    bury 1
+    assert // entitlement not found
+    // examples/entitlement-pass/contracts/EntitlementPass.py:218
+    // rec = self.entitlements[box_key].copy()
+    dup
+    box_get
+    pop
+    // examples/entitlement-pass/contracts/EntitlementPass.py:219
+    // assert rec.status.as_uint64() != STATUS_REVOKED, "entitlement already revoked"
+    dup
+    pushint 40
+    extract_uint64
+    pushint 3
+    !=
+    assert // entitlement already revoked
+    // examples/entitlement-pass/contracts/EntitlementPass.py:220
+    // rec.status = arc4.UInt64(STATUS_REVOKED)
+    pushint 3
+    itob
+    replace2 40
+    // examples/entitlement-pass/contracts/EntitlementPass.py:221
+    // rec.reason_hash = reason_hash.copy()
+    uncover 2
+    replace2 64
+    // examples/entitlement-pass/contracts/EntitlementPass.py:222
+    // self.entitlements[box_key] = rec.copy()
+    box_put
+    // examples/entitlement-pass/contracts/EntitlementPass.py:206
+    // @arc4.abimethod
+    intc_3 // 1
+    return
+
+revoke_bool_false@4:
+    intc_0 // 0
+    b revoke_bool_merge@5
+
+
+// EntitlementPass.EntitlementPass.get_entitlement[routing]() -> void:
+get_entitlement:
+    // examples/entitlement-pass/contracts/EntitlementPass.py:224
+    // @arc4.abimethod(readonly=True)
+    txna ApplicationArgs 1
+    dup
+    intc_0 // 0
+    extract_uint16 // on error: invalid array length header
+    intc_1 // 2
+    +
+    dig 1
+    len
+    ==
+    assert // invalid number of bytes for arc4.dynamic_array<arc4.uint8>
+    // examples/entitlement-pass/contracts/EntitlementPass.py:226
+    // box_key = op.sha256(canonical_id.native.bytes)
+    extract 2 0
+    sha256
+    // examples/entitlement-pass/contracts/EntitlementPass.py:227
+    // assert box_key in self.entitlements, "entitlement not found"
+    bytec 4 // 0x743a
+    swap
+    concat
+    dup
+    box_len
+    bury 1
+    assert // entitlement not found
+    // examples/entitlement-pass/contracts/EntitlementPass.py:228
+    // return self.entitlements[box_key].copy()
+    box_get
+    pop
+    // examples/entitlement-pass/contracts/EntitlementPass.py:224
+    // @arc4.abimethod(readonly=True)
+    pushbytes 0x151f7c75
+    swap
+    concat
+    log
+    intc_3 // 1
+    return

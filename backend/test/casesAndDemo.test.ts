@@ -25,7 +25,7 @@ import {
 } from "../src/services/eventBus.js";
 import { createMetricsRegistry } from "../src/telemetry/metrics.js";
 
-function setupEvidenceApp(overrides: { anchorEnabled?: boolean } = {}) {
+function setupEvidenceApp(overrides: { anchorEnabled?: boolean; demoMode?: boolean } = {}) {
   const acct = algosdk.generateAccount();
   const signer = new LocalMnemonicSigner(algosdk.secretKeyToMnemonic(acct.sk));
   const outboxStore = new InMemoryOutboxStore();
@@ -34,6 +34,7 @@ function setupEvidenceApp(overrides: { anchorEnabled?: boolean } = {}) {
   const verifier = new ProofVerifier({ network: "testnet" });
   const env = loadEnv({
     NODE_ENV: "test",
+    DEMO_MODE: overrides.demoMode === false ? "false" : "true",
     ALGOPAY_ANCHOR_ENABLED: overrides.anchorEnabled ? "true" : "false",
     ALGO_NETWORK: "testnet",
     ALGO_APP_ID: overrides.anchorEnabled ? "782200127" : undefined,
@@ -79,6 +80,50 @@ function setupEvidenceApp(overrides: { anchorEnabled?: boolean } = {}) {
 }
 
 describe("cases, x402 recovery, demo simulate & cursor SSE replay", () => {
+  it("unmounts /demo/simulate/* and disables simulated /x402/resource/* when DEMO_MODE=false", async () => {
+    const { app } = setupEvidenceApp({ demoMode: false });
+    const sim = await request(app).post("/demo/simulate").send({ scenario: "happy_path" });
+    expect(sim.status).toBe(404);
+    const retry = await request(app).post("/demo/simulate/case_1/retry").send({});
+    expect(retry.status).toBe(404);
+    const remedy = await request(app).post("/demo/simulate/case_1/remedy").send({});
+    expect(remedy.status).toBe(404);
+    const x402 = await request(app)
+      .post("/x402/resource/market-report")
+      .set("x-payment", "fake")
+      .send({ simulate_payment: true });
+    expect(x402.status).toBe(503);
+  });
+
+  it("refuses /demo/simulate/:caseId/{retry,remedy} on non-demo cases even when DEMO_MODE=true", async () => {
+    const { app, caseRepo, signer } = setupEvidenceApp({ demoMode: true });
+    const created = await caseRepo.createCaseWithReceipt(
+      {
+        idempotency_key: "real_idem_1",
+        canonical_id: "razorpay:pay_real_1",
+        provider: "razorpay",
+        payment_id: "pay_real_1",
+        payment_terms_fingerprint: "0".repeat(64),
+        merchant_metadata_hash: "0".repeat(64),
+        amount_minor: 5000,
+        currency: "INR",
+        action: "unlock",
+        payment_state: "SETTLED",
+        fulfillment_state: "DELIVERED",
+        attestation_state: "SKIPPED_OFFCHAIN_ONLY",
+        anchoring_enabled: false,
+        event_type: "PAYMENT_SETTLED",
+        source: "razorpay",
+        source_event_id: "pay_real_1:1",
+        payload: {},
+      },
+      signer,
+    );
+    const cid = created.caseRecord.case_id;
+    expect((await request(app).post(`/demo/simulate/${cid}/retry`).send({})).status).toBe(404);
+    expect((await request(app).post(`/demo/simulate/${cid}/remedy`).send({})).status).toBe(404);
+  });
+
   it("Flow A: recovers dropped response with zero second charge and verifies EvidenceBundle", async () => {
     const { app, signer } = setupEvidenceApp();
 
@@ -416,17 +461,29 @@ describe("cases, x402 recovery, demo simulate & cursor SSE replay", () => {
     });
 
     const appliedSql: string[] = [];
-    const files = await runMigrations(
-      {
-        async query(sql: string) {
-          appliedSql.push(sql);
-          return { rows: [] } as never;
-        },
+    const tracked = new Set<string>();
+    const fakePool = {
+      async query(sql: string, params?: unknown[]) {
+        appliedSql.push(sql);
+        if (sql.includes("SELECT filename FROM schema_migrations")) {
+          return { rows: [...tracked].map((filename) => ({ filename })) } as never;
+        }
+        if (sql.includes("INSERT INTO schema_migrations") && params?.[0]) {
+          tracked.add(String(params[0]));
+        }
+        return { rows: [] } as never;
       },
-      resolve("src/db/migrations"),
-    );
-    expect(files).toEqual(["001_init.sql", "002_evidence_recovery.sql"]);
-    expect(appliedSql).toHaveLength(2);
+    };
+    const files = await runMigrations(fakePool, resolve("src/db/migrations"));
+    expect(files).toEqual([
+      "001_init.sql",
+      "002_evidence_recovery.sql",
+      "003_auth_context.sql",
+    ]);
+    expect(appliedSql.some((s) => s.includes("CREATE TABLE IF NOT EXISTS schema_migrations"))).toBe(true);
+    // Second run must skip already-applied migrations idempotently
+    const rerunFiles = await runMigrations(fakePool, resolve("src/db/migrations"));
+    expect(rerunFiles).toEqual([]);
 
     const mig2 = readFileSync(resolve("src/db/migrations/002_evidence_recovery.sql"), "utf8");
     expect(mig2).toContain("CREATE TABLE IF NOT EXISTS payment_cases");

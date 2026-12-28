@@ -7,6 +7,9 @@ import {
   CURRENCY_RE,
   base64ToBytes,
   bytesToHex,
+  canonicalJsonHash,
+  computePaymentTermsFingerprint,
+  hashPaymentProvenance,
   hexToBytes,
   type OracleSigner,
   type PaymentEventV2,
@@ -27,6 +30,11 @@ import {
 import { toBullMqJobId, type SettlementQueueClient } from "./queue/settlementQueue.js";
 import { createCasesRouter } from "./routes/cases.js";
 import { createX402DemoRouter } from "./routes/x402Demo.js";
+import {
+  createX402ResourceRouter,
+  type X402ResourceCatalogEntry,
+} from "./routes/x402Resource.js";
+import type { X402FacilitatorClient } from "@algopayoracle/oracle-sdk/adapters/x402";
 import {
   InMemoryCaseWakeupBus,
   type CaseWakeupBus,
@@ -102,6 +110,10 @@ export interface PublicAppDeps {
   caseRepo?: CaseRepo;
   receiptSigner?: OracleSigner;
   caseWakeupBus?: CaseWakeupBus;
+  x402Facilitator?: X402FacilitatorClient;
+  x402PayTo?: string;
+  x402NetworkCaip2?: string;
+  x402Catalog?: Record<string, X402ResourceCatalogEntry>;
   requireOperatorAuth?: (req: Request, res: Response) => boolean;
   logger?: ReturnType<typeof createRedactedLogger>;
 }
@@ -173,6 +185,8 @@ export function createPublicApp(deps: PublicAppDeps): Express {
 
   const app = express();
   app.disable("x-powered-by");
+  // Trust the first reverse proxy hop (e.g. Render/Fly/NGINX) so req.ip reflects the real client IP.
+  app.set("trust proxy", 1);
 
   app.use(cors({ origin: env.ALLOWED_ORIGINS, methods: ["GET", "POST"] }));
   app.use(createRequestContextMiddleware(logger));
@@ -522,17 +536,75 @@ export function createPublicApp(deps: PublicAppDeps): Express {
         return;
       }
 
-      const { event } = parsed;
+      const { event, provenance, order_id: webhookOrderId } = parsed;
       const { inserted, row } = await settlementRepo.insertIdempotent({
         canonical_id: event.canonical_id,
         provider: event.provider,
         payment_id: event.payment_id,
-        order_id: null,
+        order_id: webhookOrderId ?? null,
         amount_minor: event.amount_minor,
         currency: event.currency,
         action: event.action,
         metadata_hash: event.metadata_hash,
       });
+
+      // Mirror real verified webhooks into append-only `payment_cases` + v2 StatusReceipt.
+      if (inserted && deps.caseRepo && deps.receiptSigner) {
+        const metaHex = bytesToHex(event.metadata_hash);
+        const termsFp = computePaymentTermsFingerprint({
+          method: "POST",
+          path: `/webhook/${provider}`,
+          amount_minor: event.amount_minor,
+          currency: event.currency,
+          payTo: env.ALGO_APP_ID ? `app:${env.ALGO_APP_ID}` : "offchain:backend",
+          resource_request_hash: metaHex,
+        });
+        await deps.caseRepo
+          .createCaseWithReceipt(
+            {
+              idempotency_key: `wh:${event.canonical_id}`,
+              canonical_id: event.canonical_id,
+              provider: event.provider,
+              payment_id: event.payment_id,
+              order_id: webhookOrderId ?? null,
+              payment_terms_fingerprint: termsFp,
+              merchant_metadata_hash: metaHex,
+              application_id: env.ALGO_APP_ID ? `app:${env.ALGO_APP_ID}` : "offchain:backend",
+              target_app_id: 0,
+              auth_context_hash: metaHex,
+              provenance_json: provenance
+                ? (provenance as unknown as Record<string, unknown>)
+                : {
+                    source: event.provider,
+                    verification_method: "webhook_hmac",
+                    evidence_digest: canonicalJsonHash({ payment_id: event.payment_id }),
+                  },
+              amount_minor: event.amount_minor,
+              currency: event.currency,
+              action: event.action,
+              payment_state: "SETTLED",
+              fulfillment_state: "NOT_STARTED",
+              attestation_state: env.ALGOPAY_ANCHOR_ENABLED ? "QUEUED" : "SKIPPED_OFFCHAIN_ONLY",
+              anchoring_enabled: env.ALGOPAY_ANCHOR_ENABLED,
+              event_type: "PAYMENT_WEBHOOK_VERIFIED",
+              source: provenance?.verifier_id ?? `${provider}:webhook`,
+              source_event_id: `wh:${event.canonical_id}:${
+                provenance ? hashPaymentProvenance(provenance).slice(0, 12) : "1"
+              }`,
+              payload: {
+                provider: event.provider,
+                amount_minor: event.amount_minor,
+                currency: event.currency,
+                action: event.action,
+                provenance: provenance ?? null,
+              },
+            },
+            deps.receiptSigner,
+          )
+          .catch((err) => {
+            req.log?.warn({ err, canonical_id: event.canonical_id }, "caseRepo mirror failed");
+          });
+      }
 
       const jobId = toBullMqJobId(row.canonical_id);
       if (inserted) {
@@ -725,6 +797,7 @@ export function createPublicApp(deps: PublicAppDeps): Express {
   // ── Evidence Lifecycle Cases, Cursor-SSE Replay, x402 & Simulated Demo ──────
   if (deps.caseRepo && deps.receiptSigner) {
     const caseWakeupBus = deps.caseWakeupBus ?? new InMemoryCaseWakeupBus();
+    app.use(["/cases", "/x402", "/demo"], limiterDefault);
     app.use(
       createCasesRouter({
         caseRepo: deps.caseRepo,
@@ -745,10 +818,41 @@ export function createPublicApp(deps: PublicAppDeps): Express {
         network: env.ALGO_NETWORK,
         appId: env.ALGO_APP_ID,
         explorerBase: oracleInfo.explorer_base,
+        enableDemoRoutes: env.DEMO_MODE,
         verifyOffchain: deps.verifyOffchain,
       }),
     );
+    if (deps.x402Facilitator && deps.x402PayTo && deps.x402NetworkCaip2) {
+      app.use(
+        createX402ResourceRouter({
+          caseRepo: deps.caseRepo,
+          receiptSigner: deps.receiptSigner,
+          facilitator: deps.x402Facilitator,
+          payTo: deps.x402PayTo,
+          networkCaip2: deps.x402NetworkCaip2,
+          genesisHashB64: oracleInfo.genesis_hash,
+          oracleAppId: env.ALGO_APP_ID,
+          explorerBase: oracleInfo.explorer_base,
+          catalog: deps.x402Catalog ?? {
+            "market-report": {
+              amount_minor: 500_000,
+              currency: "USD",
+              asset: "10458941",
+              title: "Live Market Intelligence Brief",
+            },
+          },
+          anchoringEnabled: env.ALGOPAY_ANCHOR_ENABLED,
+        }),
+      );
+    }
   }
+
+  // Final error handler so unexpected throws never dump HTML stack traces.
+  app.use((err: unknown, req: Request, res: Response, _next: express.NextFunction) => {
+    logger.error({ err, path: req.path }, "unhandled request error");
+    if (res.headersSent) return;
+    res.status(500).json({ error: "internal server error" });
+  });
 
   return app;
 }

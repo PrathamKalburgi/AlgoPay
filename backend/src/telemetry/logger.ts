@@ -25,6 +25,12 @@ export const REDACT_KEY_NAMES = new Set([
   "ssetoken",
   "x-admin-key",
   "x-admin-session",
+  "x-payment",
+  "payment-signature",
+  "stripe-signature",
+  "x-razorpay-signature",
+  "database_url",
+  "redis_url",
   "authorization",
   "password",
   "secret",
@@ -35,9 +41,17 @@ const PINO_REDACT_PATHS = [
   "req.headers.authorization",
   "req.headers['x-admin-key']",
   "req.headers['x-admin-session']",
+  "req.headers['x-payment']",
+  "req.headers['payment-signature']",
   "headers.authorization",
   "headers['x-admin-key']",
   "headers['x-admin-session']",
+  "headers['x-payment']",
+  "headers['payment-signature']",
+  "database_url",
+  "*.database_url",
+  "redis_url",
+  "*.redis_url",
   "mnemonic",
   "*.mnemonic",
   "*.*.mnemonic",
@@ -80,6 +94,12 @@ const PINO_REDACT_PATHS = [
   "*.['x-admin-key']",
 ];
 
+export function redactUrlQuery(raw: string): string {
+  const qIdx = raw.indexOf("?");
+  if (qIdx === -1) return raw;
+  return `${raw.slice(0, qIdx)}?[REDACTED]`;
+}
+
 export function redactSensitive(value: unknown, seen = new WeakSet<object>()): unknown {
   if (value === null || value === undefined || typeof value !== "object") {
     return value;
@@ -114,7 +134,14 @@ export function redactSensitive(value: unknown, seen = new WeakSet<object>()): u
   }
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    out[k] = REDACT_KEY_NAMES.has(k.toLowerCase()) ? "[REDACTED]" : redactSensitive(v, seen);
+    const lower = k.toLowerCase();
+    if (REDACT_KEY_NAMES.has(lower)) {
+      out[k] = "[REDACTED]";
+    } else if ((lower === "url" || lower === "originalurl") && typeof v === "string") {
+      out[k] = redactUrlQuery(v);
+    } else {
+      out[k] = redactSensitive(v, seen);
+    }
   }
   return out;
 }

@@ -35,6 +35,11 @@ export interface PaymentCaseRecord {
   order_id: string | null;
   payment_terms_fingerprint: string;
   merchant_metadata_hash: string;
+  application_id?: string | null;
+  target_app_id?: number;
+  beneficiary?: string | null;
+  auth_context_hash?: string | null;
+  provenance_json?: Record<string, unknown> | null;
   amount_minor: number;
   currency: string;
   action: string;
@@ -94,6 +99,11 @@ export interface CreateCaseInput {
   order_id?: string | null;
   payment_terms_fingerprint: string;
   merchant_metadata_hash?: string;
+  application_id?: string | null;
+  target_app_id?: number;
+  beneficiary?: string | null;
+  auth_context_hash?: string | null;
+  provenance_json?: Record<string, unknown> | null;
   amount_minor: number;
   currency: string;
   action: string;
@@ -237,6 +247,16 @@ function mapCaseRow(r: Record<string, unknown>): PaymentCaseRecord {
     order_id: r.order_id == null ? null : String(r.order_id),
     payment_terms_fingerprint: String(r.payment_terms_fingerprint),
     merchant_metadata_hash: String(r.merchant_metadata_hash),
+    application_id: r.application_id == null ? null : String(r.application_id),
+    target_app_id: Number(r.target_app_id ?? 0),
+    beneficiary: r.beneficiary == null ? null : String(r.beneficiary),
+    auth_context_hash: r.auth_context_hash == null ? null : String(r.auth_context_hash),
+    provenance_json:
+      r.provenance_json && typeof r.provenance_json === "object"
+        ? (r.provenance_json as Record<string, unknown>)
+        : typeof r.provenance_json === "string"
+          ? (JSON.parse(r.provenance_json) as Record<string, unknown>)
+          : null,
     amount_minor: Number(r.amount_minor),
     currency: String(r.currency).trim().toUpperCase(),
     action: String(r.action),
@@ -307,6 +327,15 @@ export function buildEvidenceBundle(
     canonical_id: caseRecord.canonical_id,
     idempotency_key: caseRecord.idempotency_key,
     payment_terms_fingerprint: caseRecord.payment_terms_fingerprint,
+    ...(caseRecord.auth_context_hash
+      ? {
+          application_id: caseRecord.application_id ?? null,
+          target_app_id: caseRecord.target_app_id ?? 0,
+          beneficiary: caseRecord.beneficiary ?? null,
+          auth_context_hash: caseRecord.auth_context_hash,
+          provenance_hash: receipts[receipts.length - 1]?.provenance_hash ?? null,
+        }
+      : {}),
     projection: {
       payment_state: caseRecord.payment_state,
       fulfillment_state: caseRecord.fulfillment_state,
@@ -387,14 +416,19 @@ export class PostgresCaseRepo implements CaseRepo {
         };
       }
 
+      const authContextHash = input.auth_context_hash
+        ? normalizeHex32(input.auth_context_hash)
+        : null;
       const caseIns = await client.query(
         `INSERT INTO payment_cases (
            case_id, idempotency_key, canonical_id, provider, payment_id, order_id,
-           payment_terms_fingerprint, merchant_metadata_hash, amount_minor, currency, action,
+           payment_terms_fingerprint, merchant_metadata_hash,
+           application_id, target_app_id, beneficiary, auth_context_hash, provenance_json,
+           amount_minor, currency, action,
            payment_state, fulfillment_state, attestation_state, anchoring_enabled,
            last_sequence, reconcile_attempts, reconcile_deadline_at
          )
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,1,0,$16)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19,$20,1,0,$21)
          RETURNING *`,
         [
           caseId,
@@ -405,6 +439,11 @@ export class PostgresCaseRepo implements CaseRepo {
           input.order_id ?? null,
           termsFp,
           metaHash,
+          input.application_id ?? null,
+          input.target_app_id ?? 0,
+          input.beneficiary ?? null,
+          authContextHash,
+          input.provenance_json ? JSON.stringify(input.provenance_json) : null,
           input.amount_minor,
           input.currency.toUpperCase(),
           input.action,
@@ -416,6 +455,9 @@ export class PostgresCaseRepo implements CaseRepo {
         ],
       );
 
+      const provenanceHash = input.provenance_json
+        ? canonicalJsonHash(input.provenance_json)
+        : ZERO_HASH_HEX;
       const receipt = await signStatusReceipt(signer, {
         receipt_id: receiptId,
         case_id: caseId,
@@ -432,6 +474,15 @@ export class PostgresCaseRepo implements CaseRepo {
         merchant_metadata_hash: metaHash,
         source_evidence_hash: sourceEvidenceHash,
         previous_receipt_hash: ZERO_HASH_HEX,
+        ...(authContextHash
+          ? {
+              receipt_version: 2 as const,
+              application_id: input.application_id ?? "",
+              beneficiary: input.beneficiary ?? "",
+              auth_context_hash: authContextHash,
+              provenance_hash: provenanceHash,
+            }
+          : {}),
       });
       const receiptHash = computeReceiptHashHex(receipt);
 
@@ -583,6 +634,9 @@ export class PostgresCaseRepo implements CaseRepo {
       }
 
       const receiptId = `rcpt_${input.case_id}_${nextSequence}`;
+      const provenanceHash = current.provenance_json
+        ? canonicalJsonHash(current.provenance_json)
+        : ZERO_HASH_HEX;
       const receipt = await signStatusReceipt(signer, {
         receipt_id: receiptId,
         case_id: input.case_id,
@@ -599,6 +653,15 @@ export class PostgresCaseRepo implements CaseRepo {
         merchant_metadata_hash: current.merchant_metadata_hash,
         source_evidence_hash: sourceEvidenceHash,
         previous_receipt_hash: prevHash,
+        ...(current.auth_context_hash
+          ? {
+              receipt_version: 2 as const,
+              application_id: current.application_id ?? "",
+              beneficiary: current.beneficiary ?? "",
+              auth_context_hash: current.auth_context_hash,
+              provenance_hash: provenanceHash,
+            }
+          : {}),
       });
       const receiptHash = computeReceiptHashHex(receipt);
 
@@ -848,6 +911,13 @@ export class InMemoryCaseRepo implements CaseRepo {
     const receiptId = `rcpt_${caseId}_1`;
     const sourceEvidenceHash = canonicalJsonHash(payload);
 
+    const authContextHash = input.auth_context_hash
+      ? normalizeHex32(input.auth_context_hash)
+      : null;
+    const provenanceHash = input.provenance_json
+      ? canonicalJsonHash(input.provenance_json)
+      : ZERO_HASH_HEX;
+
     // Sign before committing to maps so signer errors leave zero partial state.
     const receipt = await signStatusReceipt(signer, {
       receipt_id: receiptId,
@@ -865,6 +935,15 @@ export class InMemoryCaseRepo implements CaseRepo {
       merchant_metadata_hash: metaHash,
       source_evidence_hash: sourceEvidenceHash,
       previous_receipt_hash: ZERO_HASH_HEX,
+      ...(authContextHash
+        ? {
+            receipt_version: 2 as const,
+            application_id: input.application_id ?? "",
+            beneficiary: input.beneficiary ?? "",
+            auth_context_hash: authContextHash,
+            provenance_hash: provenanceHash,
+          }
+        : {}),
     });
     const receiptHash = computeReceiptHashHex(receipt);
 
@@ -904,6 +983,11 @@ export class InMemoryCaseRepo implements CaseRepo {
       order_id: input.order_id ?? null,
       payment_terms_fingerprint: termsFp,
       merchant_metadata_hash: metaHash,
+      application_id: input.application_id ?? null,
+      target_app_id: input.target_app_id ?? 0,
+      beneficiary: input.beneficiary ?? null,
+      auth_context_hash: authContextHash,
+      provenance_json: input.provenance_json ? structuredClone(input.provenance_json) : null,
       amount_minor: input.amount_minor,
       currency: input.currency.toUpperCase(),
       action: input.action,
@@ -1032,6 +1116,17 @@ export class InMemoryCaseRepo implements CaseRepo {
       merchant_metadata_hash: current.merchant_metadata_hash,
       source_evidence_hash: sourceEvidenceHash,
       previous_receipt_hash: prevHash,
+      ...(current.auth_context_hash
+        ? {
+            receipt_version: 2 as const,
+            application_id: current.application_id ?? "",
+            beneficiary: current.beneficiary ?? "",
+            auth_context_hash: current.auth_context_hash,
+            provenance_hash: current.provenance_json
+              ? canonicalJsonHash(current.provenance_json)
+              : ZERO_HASH_HEX,
+          }
+        : {}),
     });
     const receiptHash = computeReceiptHashHex(receipt);
 

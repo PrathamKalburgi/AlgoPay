@@ -716,7 +716,7 @@ export default function WalletGovernancePanel({ stats }) {
             Fund Contract MBR Float
           </button>
           <span style={{ fontFamily: "var(--mono)", fontSize: "0.72rem", color: "var(--ink-muted-light)" }}>
-            1.5 ALGO covers 1 Falcon key (0.743) + 2 policies (0.068) + ~30 replay locks + 0.1 buffer.
+            1.5 ALGO covers 1 Falcon key (0.743) + 2 policies (0.068) + ~25 replay locks + 0.1 buffer.
           </span>
         </div>
       </section>

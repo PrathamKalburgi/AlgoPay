@@ -50,13 +50,14 @@ async function runVerifyBundle(args) {
   const filePath = args[0];
   if (!filePath || filePath.startsWith("--")) {
     console.error(
-      "Usage: algopay verify-bundle <file> [--on-chain] [--expected-pubkey <hex|b64>] [--expected-app-id <id>] [--network <net>] [--allow-compensating]",
+      "Usage: algopay verify-bundle <file> --expected-pubkey <hex|b64> [--on-chain --expected-app-id <id>] [--network <net>] [--allow-compensating] [--allow-untrusted-self-key]",
     );
     process.exit(1);
   }
 
   let onChain = false;
   let allowCompensating = false;
+  let allowUntrustedSelfKey = false;
   let expectedPubkeyArg;
   let expectedAppIdArg;
   let networkArg;
@@ -67,6 +68,8 @@ async function runVerifyBundle(args) {
       onChain = true;
     } else if (flag === "--allow-compensating") {
       allowCompensating = true;
+    } else if (flag === "--allow-untrusted-self-key") {
+      allowUntrustedSelfKey = true;
     } else if (flag === "--expected-pubkey") {
       if (!args[i + 1]) {
         console.error("INVALID: --expected-pubkey requires a value");
@@ -126,6 +129,8 @@ async function runVerifyBundle(args) {
 
   const result = verifyEvidenceBundle(bundle, {
     expectedOraclePublicKey,
+    expectedAppId: expectedAppIdArg,
+    allowUntrustedSelfKey,
     allowCompensating,
   });
 
@@ -136,21 +141,36 @@ async function runVerifyBundle(args) {
       onChainValid = false;
       onChainReason = "bundle.tx_id is missing for --on-chain verification";
     } else {
-      const appId = expectedAppIdArg ?? bundle.app_id;
+      const appId = expectedAppIdArg ?? (allowUntrustedSelfKey ? bundle.app_id : undefined);
       if (!Number.isSafeInteger(appId) || appId <= 0) {
         onChainValid = false;
         onChainReason =
-          "positive app_id required for --on-chain verification (--expected-app-id or bundle.app_id)";
+          "--expected-app-id <id> is required for --on-chain verification (fail-closed)";
       } else {
-        const network = networkArg ?? bundle.network ?? "testnet";
+        const network = networkArg ?? (allowUntrustedSelfKey ? bundle.network : undefined) ?? "testnet";
         const { indexer } = createFailoverClients(network);
         const verifier = new ProofVerifier({ indexer, network });
         const oc = await verifier.verifyOnChain(bundle.tx_id, {
           expectedAppId: appId,
           allowCompensating,
         });
-        onChainValid = oc.valid;
-        onChainReason = oc.reason;
+        if (!oc.valid) {
+          onChainValid = false;
+          onChainReason = oc.reason;
+        } else if (oc.event && oc.event.canonical_id !== bundle.canonical_id) {
+          onChainValid = false;
+          onChainReason = `on-chain canonical_id "${oc.event.canonical_id}" does not match bundle "${bundle.canonical_id}"`;
+        } else if (
+          oc.event &&
+          bundle.apc2 &&
+          typeof bundle.apc2.metadata_hash === "string" &&
+          Buffer.from(oc.event.metadata_hash).toString("base64") !== bundle.apc2.metadata_hash
+        ) {
+          onChainValid = false;
+          onChainReason = "on-chain metadata_hash does not match bundle.apc2.metadata_hash";
+        } else {
+          onChainValid = true;
+        }
       }
     }
   }
@@ -212,8 +232,8 @@ Commands:
   algopay quickstart
       Connect to a deployed AlgoPayOracleV2 contract (requires ALGO_APP_ID)
 
-  algopay verify-bundle <file> [--on-chain] [--expected-pubkey <hex|b64>] [--expected-app-id <id>] [--network <net>] [--allow-compensating]
-      Verify an off-chain EvidenceBundle JSON (receipt chain, projection, snapshots, optional APC-2 / on-chain check)
+  algopay verify-bundle <file> --expected-pubkey <hex|b64> [--on-chain --expected-app-id <id>] [--network <net>] [--allow-compensating] [--allow-untrusted-self-key]
+      Verify an off-chain EvidenceBundle JSON (fails closed without --expected-pubkey; pass --allow-untrusted-self-key only for local debugging)
 
   algopay test
       Run the SDK vitest unit test suite

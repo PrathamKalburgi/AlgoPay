@@ -52,6 +52,8 @@ export interface X402DemoRouterDeps {
   network: string;
   appId: number | null;
   explorerBase: string;
+  /** Mount `/demo/simulate/*` and allow simulation flags on `/x402/resource/*`. Defaults to false (fail-closed). */
+  enableDemoRoutes?: boolean;
   verifyOffchain?: (proof: unknown) => VerifyOffchainResult;
   reconcileDeadlineMs?: number;
 }
@@ -111,6 +113,7 @@ export function createX402DemoRouter(deps: X402DemoRouterDeps): Router {
   const oraclePubKeyB64 = bytesToBase64(deps.receiptSigner.publicKey);
   const reconcileDeadlineMs = deps.reconcileDeadlineMs ?? 60_000;
   const fallbackVerifier = new ProofVerifier({ network: deps.network as NetworkKind });
+  const enableDemoRoutes = deps.enableDemoRoutes === true;
 
   // ── Paid x402 resource route (idempotency + terms binding + safe recovery) ──
   // Guarantees: NEVER issues a second 402 challenge for an existing idempotency key!
@@ -118,6 +121,15 @@ export function createX402DemoRouter(deps: X402DemoRouterDeps): Router {
     const slug = String(req.params.slug);
     const catalog = RESOURCE_CATALOG[slug] ?? RESOURCE_CATALOG.default;
     const body = (req.body ?? {}) as Record<string, unknown>;
+
+    if (!enableDemoRoutes) {
+      res.status(503).json({
+        error: "simulated_x402_disabled",
+        message:
+          "Legacy simulated /x402/resource route is disabled when DEMO_MODE=false. Configure a verified x402 facilitator integration.",
+      });
+      return;
+    }
 
     const amountMinor =
       typeof body.amount_minor === "number" && Number.isSafeInteger(body.amount_minor) && body.amount_minor > 0
@@ -449,7 +461,11 @@ export function createX402DemoRouter(deps: X402DemoRouterDeps): Router {
     }
   });
 
-  // ── Simulated Demo Endpoints (Real server-signed StatusReceipts, NO real charge) ──
+  // ── Simulated Demo Endpoints (mounted ONLY when enableDemoRoutes / DEMO_MODE=true) ──
+  if (!enableDemoRoutes) {
+    return router;
+  }
+
   router.post("/demo/simulate", async (req: Request, res: Response) => {
     const parsed = DemoSimulateSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -708,7 +724,7 @@ export function createX402DemoRouter(deps: X402DemoRouterDeps): Router {
   router.post("/demo/simulate/:caseId/retry", async (req: Request, res: Response) => {
     const caseId = String(req.params.caseId);
     const existing = await deps.caseRepo.getCaseById(caseId);
-    if (!existing) {
+    if (!existing || existing.provider !== "demo") {
       res.status(404).json({ error: "demo case not found" });
       return;
     }
@@ -831,7 +847,7 @@ export function createX402DemoRouter(deps: X402DemoRouterDeps): Router {
     }
 
     const existing = await deps.caseRepo.getCaseById(caseId);
-    if (!existing) {
+    if (!existing || existing.provider !== "demo") {
       res.status(404).json({ error: "demo case not found" });
       return;
     }

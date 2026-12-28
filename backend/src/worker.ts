@@ -8,6 +8,7 @@ import {
   type OracleSigner,
   type PaymentEventV2Input,
 } from "@algopayoracle/oracle-sdk";
+import { RazorpayAdapter, StripeAdapter } from "@algopayoracle/oracle-sdk/adapters";
 import { loadEnv, type AppEnv } from "./config/env.js";
 import { InMemoryCaseRepo, PostgresCaseRepo, type CaseRepo } from "./db/caseRepo.js";
 import { createPgPool, runMigrations } from "./db/pool.js";
@@ -78,6 +79,15 @@ export async function createWorkerRuntime(env: AppEnv): Promise<WorkerRuntime> {
   const queueConn = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
   const workerConn = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
   const reconWorkerConn = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+  for (const [label, conn] of [
+    ["redisPub", redisPub],
+    ["redisSub", redisSub],
+    ["queueConn", queueConn],
+    ["workerConn", workerConn],
+    ["reconWorkerConn", reconWorkerConn],
+  ] as const) {
+    conn.on("error", (err) => logger.error({ err, conn: label }, "redis worker connection error"));
+  }
 
   const eventBus = new RedisOrderEventBus(redisPub, redisSub);
   const caseWakeupBus: CaseWakeupBus = new RedisCaseWakeupBus(redisPub, redisSub);
@@ -99,6 +109,23 @@ export async function createWorkerRuntime(env: AppEnv): Promise<WorkerRuntime> {
 
   const signers = createSignerSetFromEnv(env);
 
+  const rzpLookup =
+    env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET
+      ? new RazorpayAdapter({
+          keyId: env.RAZORPAY_KEY_ID,
+          keySecret: env.RAZORPAY_KEY_SECRET,
+          defaultAction: env.DEFAULT_ACTION,
+        })
+      : null;
+  const stripeLookup =
+    env.STRIPE_WEBHOOK_SECRET && env.STRIPE_API_KEY
+      ? new StripeAdapter({
+          webhookSecret: env.STRIPE_WEBHOOK_SECRET,
+          apiKey: env.STRIPE_API_KEY,
+          defaultAction: env.DEFAULT_ACTION,
+        })
+      : null;
+
   // Strictly separated reconciliation worker (never touches Algorand or triggers a second payment).
   const reconciliationWorker = startReconciliationWorker({
     connection: reconWorkerConn,
@@ -107,11 +134,20 @@ export async function createWorkerRuntime(env: AppEnv): Promise<WorkerRuntime> {
     logger,
     paymentLookup: {
       async lookupPaymentStatus(req) {
+        if (req.provider === "razorpay" && rzpLookup) {
+          return rzpLookup.getPaymentStatus(req.payment_id);
+        }
+        if (req.provider === "stripe" && stripeLookup) {
+          return stripeLookup.getPaymentStatus(req.payment_id);
+        }
         return {
           status: "UNKNOWN",
-          source: "default-lookup",
+          source: "no_lookup_configured",
           source_event_id: `${req.case_id}:lookup:${Date.now()}`,
-          raw: { note: "No external payment status lookup configured" },
+          raw: {
+            provider: req.provider,
+            note: `No PaymentStatusLookup configured for provider "${req.provider}"`,
+          },
         };
       },
     },
@@ -171,29 +207,45 @@ export async function createWorkerRuntime(env: AppEnv): Promise<WorkerRuntime> {
       canonicalId: string,
     ): Promise<ReconciledOnChainMatch | null> => {
       try {
-        const res = (await clients.indexer
-          .searchForTransactions()
-          .applicationID(appId)
-          .limit(50)
-          .do()) as unknown as {
-          transactions?: Array<Record<string, unknown>>;
-        };
-        for (const tx of res.transactions ?? []) {
-          const logs = (tx.logs ?? []) as Array<Uint8Array | string>;
-          for (const entry of logs) {
-            try {
-              const ev = decodePaymentVerifiedV2Log(entry);
-              if (ev && ev.canonical_id === canonicalId && typeof tx.id === "string") {
-                return {
-                  txId: tx.id,
-                  explorerUrl: `${clients.config.explorerBase}/transaction/${tx.id}`,
-                  schemeId: ev.scheme_id,
-                };
+        let nextToken: string | undefined;
+        for (let page = 0; page < 10; page++) {
+          const req = clients.indexer
+            .searchForTransactions()
+            .applicationID(appId)
+            .limit(50);
+          if (nextToken) req.nextToken(nextToken);
+          const res = (await req.do()) as unknown as {
+            transactions?: Array<Record<string, unknown>>;
+            nextToken?: string;
+            "next-token"?: string;
+          };
+          for (const tx of res.transactions ?? []) {
+            const logs = (tx.logs ?? []) as Array<Uint8Array | string>;
+            for (const entry of logs) {
+              try {
+                const ev = decodePaymentVerifiedV2Log(entry);
+                if (ev && ev.canonical_id === canonicalId && typeof tx.id === "string") {
+                  let prunableAfter: number | undefined;
+                  try {
+                    const policy = await primaryClient.getPolicy(ev.currency, ev.action);
+                    prunableAfter = Number(ev.timestamp + policy.minLockRetentionSecs);
+                  } catch {
+                    // policy lookup best-effort during crash recovery
+                  }
+                  return {
+                    txId: tx.id,
+                    explorerUrl: `${clients.config.explorerBase}/transaction/${tx.id}`,
+                    schemeId: ev.scheme_id,
+                    prunableAfter,
+                  };
+                }
+              } catch {
+                // ignore non-matching log entries
               }
-            } catch {
-              // ignore non-matching log entries
             }
           }
+          nextToken = res.nextToken ?? res["next-token"];
+          if (!nextToken) break;
         }
       } catch (err) {
         logger.warn({ canonical_id: canonicalId, err }, "indexer crash recovery scan failed");

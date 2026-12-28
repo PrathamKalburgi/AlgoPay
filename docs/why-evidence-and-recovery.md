@@ -50,7 +50,7 @@ AlgoPay splits every case into three independent axes:
 
 1. **`PaymentState`** — *What happened to the money?* Separates pre-submit failures (`FAILED`) from post-submit uncertainty (`UNKNOWN`, `SETTLEMENT_PENDING`), so a timeout never triggers a second charge.
 2. **`FulfillmentState`** — *Did the buyer or agent receive the resource?* Tracks `DELIVERY_UNCONFIRMED` separately from `SETTLED`, allowing safe idempotent replay or a remedy without re-charging.
-3. **`AttestationState`** — *Was the finished payment anchored on Algorand?* Defaults to `SKIPPED_OFFCHAIN_ONLY` or `NOT_REQUESTED`, and only moves to `QUEUED` when anchoring is enabled **and** `PaymentState === SETTLED`.
+3. **`AttestationState`** — *Was the finished payment anchored on Algorand?* Defaults to `NOT_REQUESTED` → `QUEUED` whenever `ALGO_APP_ID` is set (`SKIPPED_OFFCHAIN_ONLY` only when `ALGOPAY_ANCHOR_ENABLED=false` is explicitly set in dev/sandbox).
 
 Keeping these tracks separate lets reconciliation workers do read-only lookups with exponential backoff (escalating to `MANUAL_REVIEW` when needed) while never accidentally sending a second payment.
 

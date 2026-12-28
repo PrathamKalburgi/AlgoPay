@@ -63,7 +63,10 @@ const termsFp = computePaymentTermsFingerprint({
 
 // Verify hash-chained receipts & enforce compensating-action guard
 const check = verifyEvidenceBundle(bundle, { expectedOraclePublicKey });
-const offchain = ProofVerifier.verifyOffchain(remedyReceipt); // -> REJECTED (not APC-2)`;
+const verifier = new ProofVerifier({ network: "testnet" });
+const offchain = verifier.verifyOffchain(remedyReceipt, {
+  expectedOraclePublicKey,
+}); // -> REJECTED (not APC-2)`;
 
 const PIPELINE_STEPS = [
   { step: "01", title: "Intent & Terms", sub: "Idempotency key + fingerprint" },
@@ -674,7 +677,7 @@ export default function LandingPage({ onHeaderThemeChange }) {
                   ["axes", "payment · fulfillment · anchor"],
                   ["idempotency", "key + payment_terms_fp"],
                   ["linkage", "previous_receipt_hash (SHA-256)"],
-                  ["default_anchor", "SKIPPED_OFFCHAIN_ONLY"],
+                  ["default_anchor", "QUEUED (when ALGO_APP_ID set)"],
                 ].map(([k, v], i, arr) => (
                   <div
                     key={k}
@@ -779,7 +782,7 @@ export default function LandingPage({ onHeaderThemeChange }) {
               <div className="eyebrow" style={{ marginBottom: 14 }}>
                 Developer Experience
               </div>
-              <h2 className="display-sub">Ship off-chain evidence first. Anchor when ready.</h2>
+              <h2 className="display-sub">Algorand-backed evidence. Safe recovery.</h2>
             </div>
             <div className="col-span-5">
               <p className="body-lead">
@@ -1038,10 +1041,10 @@ export default function LandingPage({ onHeaderThemeChange }) {
 
         <div className="studio-container" style={{ position: "relative", zIndex: 1 }}>
           <div className="eyebrow" style={{ color: "var(--cyan-ribbon)", marginBottom: 18 }}>
-            Off-Chain Default &amp; Post-Quantum Anchoring
+            Algorand-Backed &amp; Post-Quantum Anchoring
           </div>
           <h2 className="display-section" style={{ maxWidth: "15ch", marginBottom: "clamp(40px, 6vw, 72px)" }}>
-            Off-chain today. Post-quantum ready.
+            Falcon-1024 today. Algorithm-agile forever.
           </h2>
 
           <div

@@ -83,9 +83,10 @@ export {
   type NetworkConfig,
 } from "./networks.js";
 
-// APC-2, APC-1 (read-only), status receipts, validation, errors, byte helpers
+// APC-2, APC-1 (read-only), AuthorizationContextV1, status receipts, validation, errors, byte helpers
 export * from "./apc2.js";
 export * from "./apc1.js";
+export * from "./authContext.js";
 export * from "./statusReceipt.js";
 export * from "./validate.js";
 export * from "./errors.js";

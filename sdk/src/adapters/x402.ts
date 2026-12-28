@@ -343,3 +343,13 @@ export function buildX402EvidenceSnapshot(
     sha256_hex: canonicalJsonHash(snapshot),
   };
 }
+
+export {
+  DEFAULT_TESTNET_FACILITATOR_URL,
+  TESTNET_USDC_ASA_ID,
+  X402FacilitatorClient,
+  type X402FacilitatorClientConfig,
+  type X402FacilitatorSettleOutput,
+  type X402FacilitatorVerifyResult,
+  type X402PaymentRequirements,
+} from "../x402/facilitatorClient.js";

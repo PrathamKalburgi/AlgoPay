@@ -1,3 +1,11 @@
+/**
+ * WARNING (DEFERRED — DO NOT ENABLE IN PRODUCTION):
+ * BLS12-381 threshold quorum signing (`scheme_id = 3`) is deferred and excluded
+ * from active policy masks on TestNet #782200127. This mTLS node currently signs
+ * arbitrary 32-byte `digest_hex` payloads without APC-2 framing, domain, or policy
+ * validation (blind-digest limitation). Before production activation, enforce
+ * APC-2 preimage verification, scheme checks, and domain separation here.
+ */
 import fs from "node:fs";
 import https from "node:https";
 import type { IncomingMessage, ServerResponse } from "node:http";

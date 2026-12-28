@@ -304,6 +304,7 @@ export default function DemoPage() {
   // phase: idle | running | awaiting_retry | awaiting_remedy | completed | remedied
   const [phase, setPhase] = useState("idle");
   const [provenance, setProvenance] = useState(null); // "local" | "server"
+  const [fallbackNotice, setFallbackNotice] = useState(null);
   const [caseMeta, setCaseMeta] = useState(null);
   const [receipts, setReceipts] = useState([]);
   const [digests, setDigests] = useState([]);
@@ -544,8 +545,10 @@ export default function DemoPage() {
         );
         return;
       }
-    } catch {
-      /* Seamless local Web Crypto fallback when backend route is unavailable */
+    } catch (err) {
+      if (runIdRef.current !== runId) return;
+      const msg = err instanceof Error ? err.message : "Backend unavailable";
+      setFallbackNotice(`LOCAL SIMULATION — NO ON-CHAIN TX (live backend unreachable: ${msg})`);
     }
 
     if (runIdRef.current !== runId) return;
@@ -1168,11 +1171,28 @@ export default function DemoPage() {
               >
                 {provenance === "server"
                   ? "Server-signed (AlgoPay backend)"
-                  : "Simulated locally (Web Crypto SHA-256)"}
+                  : "LOCAL SIMULATION — NO ON-CHAIN TX"}
               </span>
             )}
           </div>
         </div>
+        {fallbackNotice && (
+          <div
+            role="status"
+            style={{
+              marginBottom: 16,
+              padding: "10px 14px",
+              borderRadius: 12,
+              background: "var(--warn-bg)",
+              color: "var(--warn-ink)",
+              border: "1px solid var(--warn-border)",
+              fontFamily: "var(--mono)",
+              fontSize: "0.74rem",
+            }}
+          >
+            {fallbackNotice}
+          </div>
+        )}
 
         <div className="demo-split">
           {/* LEFT: Light Consumer / Scenario Panel */}

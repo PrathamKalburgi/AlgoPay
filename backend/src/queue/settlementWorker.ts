@@ -184,7 +184,11 @@ export async function processSettlementJob(
       amount_minor: caseRecord.amount_minor,
       currency: caseRecord.currency,
       action: caseRecord.action,
-      metadata_hash: Buffer.from(caseRecord.merchant_metadata_hash, "hex"),
+      // Bind APC-2 metadata_hash to scoped auth_context_hash when available, else merchant_metadata_hash.
+      metadata_hash: Buffer.from(
+        caseRecord.auth_context_hash ?? caseRecord.merchant_metadata_hash,
+        "hex",
+      ),
     });
     row = materialized.row;
   }
@@ -193,9 +197,48 @@ export async function processSettlementJob(
     return { status: "skipped" };
   }
   if (row.status === "confirmed") {
+    // Repair post-commit gap if settlement confirmed on-chain before caseRepo persisted CONFIRMED.
+    if (
+      deps.caseRepo &&
+      deps.receiptSigner &&
+      caseRecord &&
+      caseRecord.anchoring_enabled &&
+      caseRecord.attestation_state !== "CONFIRMED" &&
+      row.tx_id
+    ) {
+      if (caseRecord.attestation_state === "NOT_REQUESTED") {
+        await deps.caseRepo.appendEventAndReceipt(
+          {
+            case_id: caseRecord.case_id,
+            event_type: "ATTESTATION_QUEUED",
+            source: "settlement-worker",
+            source_event_id: `${row.canonical_id}:QUEUED:repair`,
+            attestation_state: "QUEUED",
+            payload: { repair: true },
+          },
+          deps.receiptSigner,
+        );
+      }
+      if (caseRecord.attestation_state !== "SKIPPED_OFFCHAIN_ONLY") {
+        await deps.caseRepo.appendEventAndReceipt(
+          {
+            case_id: caseRecord.case_id,
+            event_type: "ATTESTATION_CONFIRMED",
+            source: "settlement-worker",
+            source_event_id: `${row.canonical_id}:ATTESTATION_CONFIRMED:repair`,
+            attestation_state: "CONFIRMED",
+            tx_id: row.tx_id,
+            apc2_json: row.apc2_json,
+            payload: { tx_id: row.tx_id, scheme_id: row.scheme_id, repaired: true },
+          },
+          deps.receiptSigner,
+        );
+      }
+    }
     return { status: "skipped", txId: row.tx_id ?? undefined };
   }
 
+  let currentAttestationState = caseRecord?.attestation_state ?? null;
   const appendAttestationEvent = async (
     eventType: string,
     attestationState: "QUEUED" | "SUBMITTED" | "CONFIRMED" | "FAILED",
@@ -206,7 +249,26 @@ export async function processSettlementJob(
     } = {},
   ) => {
     if (!deps.caseRepo || !deps.receiptSigner || !caseRecord) return;
-    if (caseRecord.attestation_state === "CONFIRMED") return;
+    if (currentAttestationState === "CONFIRMED") return;
+    if (currentAttestationState === "SKIPPED_OFFCHAIN_ONLY") return;
+    // Ensure NOT_REQUESTED transitions through QUEUED before SUBMITTED/CONFIRMED/FAILED.
+    if (
+      currentAttestationState === "NOT_REQUESTED" &&
+      attestationState !== "QUEUED"
+    ) {
+      await deps.caseRepo.appendEventAndReceipt(
+        {
+          case_id: caseRecord.case_id,
+          event_type: "ATTESTATION_QUEUED",
+          source: "settlement-worker",
+          source_event_id: `${row.canonical_id}:QUEUED:${attemptNumber}`,
+          attestation_state: "QUEUED",
+          payload: { auto_queued: true },
+        },
+        deps.receiptSigner,
+      );
+      currentAttestationState = "QUEUED";
+    }
     await deps.caseRepo.appendEventAndReceipt(
       {
         case_id: caseRecord.case_id,
@@ -221,6 +283,7 @@ export async function processSettlementJob(
       },
       deps.receiptSigner,
     );
+    currentAttestationState = attestationState;
   };
 
   let activeSchemeId: number | null = null;
@@ -395,22 +458,47 @@ export function startSettlementWorker(opts: StartWorkerOptions): Worker<Settleme
 
   worker.on("failed", async (job, err) => {
     if (!job) return;
-    const isFinal =
-      err instanceof UnrecoverableError ||
-      job.attemptsMade >= (job.opts.attempts ?? 5);
-    if (isFinal && !(err instanceof UnrecoverableError)) {
+    if (err instanceof UnrecoverableError) return;
+    if (job.attemptsMade < (job.opts.attempts ?? 5)) return;
+    try {
+      const row = await opts.repo.findByCanonicalId(job.data.canonical_id);
+      // Never overwrite an already-confirmed on-chain settlement as dead_letter.
+      if (row?.status === "confirmed") {
+        opts.logger?.warn(
+          { canonical_id: job.data.canonical_id, tx_id: row.tx_id, err: err.message },
+          "ignoring final job failure because settlement row is already confirmed on-chain",
+        );
+        return;
+      }
       await opts.repo.updateStatus(job.data.canonical_id, {
         status: "dead_letter",
         error_code: (err as { code?: string })?.code ?? "DEAD_LETTER",
         attempts: job.attemptsMade,
       });
-      const row = await opts.repo.findByCanonicalId(job.data.canonical_id);
       await emitStep(opts.eventBus, row?.order_id ?? null, job.data.canonical_id, "failed", {
         error: err.message,
       });
       if (opts.caseRepo && opts.receiptSigner) {
         const c = await opts.caseRepo.getCaseByCanonicalId(job.data.canonical_id);
-        if (c && c.anchoring_enabled && c.attestation_state !== "CONFIRMED") {
+        if (
+          c &&
+          c.anchoring_enabled &&
+          c.attestation_state !== "CONFIRMED" &&
+          c.attestation_state !== "SKIPPED_OFFCHAIN_ONLY"
+        ) {
+          if (c.attestation_state === "NOT_REQUESTED") {
+            await opts.caseRepo.appendEventAndReceipt(
+              {
+                case_id: c.case_id,
+                event_type: "ATTESTATION_QUEUED",
+                source: "settlement-worker",
+                source_event_id: `${job.data.canonical_id}:QUEUED:dlq:${job.attemptsMade}`,
+                attestation_state: "QUEUED",
+                payload: { auto_queued: true },
+              },
+              opts.receiptSigner,
+            );
+          }
           await opts.caseRepo.appendEventAndReceipt(
             {
               case_id: c.case_id,
@@ -425,6 +513,11 @@ export function startSettlementWorker(opts: StartWorkerOptions): Worker<Settleme
         }
       }
       await opts.onDeadLetter?.(job.data, err.message);
+    } catch (handlerErr) {
+      opts.logger?.error(
+        { canonical_id: job.data.canonical_id, err: handlerErr },
+        "settlementWorker failed-event handler threw",
+      );
     }
   });
 

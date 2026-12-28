@@ -7,6 +7,10 @@
     "frontend"
   ],
   "scripts": {
+    "build": "npm run build:sdk && npm run build:backend && npm run build:frontend",
+    "build:sdk": "npm run build --workspace=@algopayoracle/oracle-sdk",
+    "build:backend": "npm run build --workspace=algopay-oracle-backend",
+    "typecheck": "npm run typecheck --workspace=@algopayoracle/oracle-sdk && npm run build:backend",
     "test": "npm run test:sdk && npm run test:backend",
     "test:sdk": "npm test --workspace=@algopayoracle/oracle-sdk",
     "test:backend": "npm test --workspace=algopay-oracle-backend",

@@ -1,74 +1,103 @@
 /**
- * @algopayoracle/oracle-sdk — Quickstart
- *
- * Demonstrates anchor mode (no contract needed).
- * A real payment proof is signed and anchored on Algorand TestNet.
- *
- * Run:
- *   $env:ORACLE_MNEMONIC="your 25 words" 
- *   npx algopay quickstart
+ * AlgoPay SDK v2.2+ ESM Quickstart — Scoped AuthorizationContextV1 + StatusReceipt v2.
+ * Run: `node sdk/examples/quickstart.js`
  */
+import {
+  FalconOracleSigner,
+  ProofVerifier,
+  canonicalJsonHash,
+  computePaymentTermsFingerprint,
+  hashAuthorizationContextHex,
+  hashPaymentProvenance,
+  signStatusReceipt,
+  verifyEvidenceBundle,
+} from "@algopayoracle/oracle-sdk";
 
-try {
-  require("dotenv").config();
-} catch (_) {
-  // dotenv is optional when installed from npm
-}
-const { AlgoPayClient, OracleSigner } = require("../src");
+const signer = FalconOracleSigner.fromSeed();
+const genesisHashHex = "4863e8ac4b33c48104f1009c271385305743c44b8f19c937690f7700c6429222"; // TestNet example
+const now = Math.floor(Date.now() / 1000);
+const payload = { order_id: "order_demo_1", captured: true };
 
-async function main() {
-  const mnemonic = process.env.ORACLE_MNEMONIC;
-  if (!mnemonic) {
-    console.error("Set ORACLE_MNEMONIC in your environment or .env file");
-    process.exit(1);
-  }
+const provenance = {
+  source: "razorpay",
+  verification_method: "webhook_hmac",
+  verifier_id: "razorpay:webhook-v1",
+  source_reference: "pay_demo_1",
+  evidence_digest: canonicalJsonHash(payload),
+  settlement_certainty: "final",
+  raw_status: "captured",
+  observed_at: now,
+};
+const provHash = hashPaymentProvenance(provenance);
+const termsFp = computePaymentTermsFingerprint({
+  method: "POST",
+  path: "/api/pass",
+  amount_minor: 5000,
+  currency: "INR",
+  payTo: "app:782200127",
+});
+const authContextHash = hashAuthorizationContextHex({
+  oracle_app_id: 782200127,
+  genesis_hash: genesisHashHex,
+  target_app_id: 0,
+  application_id: "offchain:quickstart",
+  action: "pass:access",
+  currency: "INR",
+  amount_minor: 5000,
+  canonical_id: "razorpay:pay_demo_1",
+  payment_terms_fingerprint: termsFp,
+  provenance_hash: provHash,
+  issued_at: now,
+  expires_at: now + 600,
+});
 
-  // ── 1. Inspect oracle identity ─────────────────────────────────────────
-  const signer = new OracleSigner(mnemonic);
-  console.log("\n🔑 Oracle address  :", signer.getAddress());
-  console.log("📦 Oracle pubkey   :", signer.getPublicKeyBase64());
-  console.log("   (paste this into AlgoPayOracle.py create() call)\n");
+const receipt = await signStatusReceipt(signer, {
+  receipt_version: 2,
+  receipt_id: "rcpt_qs_1",
+  case_id: "case_qs_1",
+  canonical_id: "razorpay:pay_demo_1",
+  sequence: 1,
+  event_type: "PAYMENT_SETTLED",
+  payment_state: "SETTLED",
+  fulfillment_state: "DELIVERED",
+  attestation_state: "QUEUED",
+  observed_at: now,
+  source: "razorpay",
+  source_event_id: "evt_qs_1",
+  payment_terms_fingerprint: termsFp,
+  merchant_metadata_hash: authContextHash,
+  source_evidence_hash: canonicalJsonHash(payload),
+  previous_receipt_hash: "0".repeat(64),
+  application_id: "offchain:quickstart",
+  beneficiary: "",
+  auth_context_hash: authContextHash,
+  provenance_hash: provHash,
+});
 
-  // ── 2. Create client in anchor mode (no appId) ─────────────────────────
-  // Anchor mode: proof is stored in the note field of a 0-ALGO self-payment.
-  // Use this while testing before contract deployment.
-  const client = new AlgoPayClient({
-    mnemonic,
-    network: "testnet",
-    // appId: Number(process.env.ALGO_APP_ID),  // uncomment after deployment
-  });
+const bundle = {
+  bundle_version: 1,
+  case_id: receipt.case_id,
+  canonical_id: receipt.canonical_id,
+  payment_terms_fingerprint: termsFp,
+  application_id: receipt.application_id,
+  target_app_id: 0,
+  beneficiary: null,
+  auth_context_hash: authContextHash,
+  provenance_hash: provHash,
+  projection: {
+    payment_state: "SETTLED",
+    fulfillment_state: "DELIVERED",
+    attestation_state: "QUEUED",
+  },
+  status_receipts: [receipt],
+  evidence_snapshots: { rcpt_qs_1: payload },
+};
 
-  // ── 3. Sign a payment proof ────────────────────────────────────────────
-  const proof = client.signer.sign({
-    payment_id: "demo_" + Date.now(),
-    amount:     100,
-    action:     "unlock",
-    currency:   "INR",
-    provider:   "demo",
-  });
+const result = verifyEvidenceBundle(bundle, { expectedOraclePublicKey: signer.publicKey });
+console.log("EvidenceBundle valid:", result.valid);
 
-  console.log("✍️  Signed proof:");
-  console.log(JSON.stringify(proof, null, 2));
-
-  // ── 4. Verify offline (no network) ────────────────────────────────────
-  const offchainResult = client.verifyProofOffchain(proof);
-  console.log("\n🔍 Off-chain verify:", offchainResult.valid ? "✅ valid" : "❌ " + offchainResult.reason);
-
-  // ── 5. Submit to Algorand ─────────────────────────────────────────────
-  console.log("\n⛓  Submitting to Algorand TestNet...");
-  const result = await client.verifyAndCommit({
-    payment_id: proof.payment_id,
-    amount:     proof.amount,
-    action:     proof.action,
-    currency:   proof.currency,
-    provider:   proof.provider,
-  });
-
-  console.log("\n✅ Success!");
-  console.log("   txId        :", result.txId);
-  console.log("   Explorer    :", result.explorerUrl);
-  console.log("\n📋 APC-1 Credential:");
-  console.log(JSON.stringify(result.apc1, null, 2));
-}
-
-main().catch(e => { console.error("Error:", e.message); process.exit(1); });
+const verifier = new ProofVerifier({ network: "testnet" });
+console.log(
+  "StatusReceipt rejected by verifyOffchain (expected false):",
+  verifier.verifyOffchain(receipt, { expectedOraclePublicKey: signer.publicKey }).valid,
+);

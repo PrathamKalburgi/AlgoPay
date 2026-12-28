@@ -2,8 +2,11 @@ export {
   decimalToMinorUnits,
   getHeader,
   type HeaderMap,
+  type OrderCreator,
   type ParseWebhookResult,
   type PaymentAdapter,
+  type PaymentStatusLookupResult,
+  type StatusLookupAdapter,
 } from "./types.js";
 export {
   RazorpayAdapter,

@@ -8,6 +8,7 @@ export * from "./errors.js";
 export * from "./validate.js";
 export * from "./apc2.js";
 export * from "./apc1.js";
+export * from "./authContext.js";
 export * from "./statusReceipt.js";
 export {
   base64ToBytes,

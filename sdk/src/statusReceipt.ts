@@ -39,7 +39,11 @@ import {
 
 export const STATUS_RECEIPT_DOMAIN = "AlgoPay:StatusReceipt:v1:" as const;
 export const STATUS_RECEIPT_DOMAIN_BYTES = utf8Encode(STATUS_RECEIPT_DOMAIN);
+export const STATUS_RECEIPT_V2_DOMAIN = "AlgoPay:StatusReceipt:v2:" as const;
+export const STATUS_RECEIPT_V2_DOMAIN_BYTES = utf8Encode(STATUS_RECEIPT_V2_DOMAIN);
 export const STATUS_RECEIPT_VERSION = 1 as const;
+export const STATUS_RECEIPT_VERSION_V2 = 2 as const;
+export type StatusReceiptVersion = 1 | 2;
 export const ZERO_HASH_HEX = "0".repeat(64);
 export const DEFAULT_CLOCK_SKEW_SECS = 30;
 
@@ -123,7 +127,7 @@ export function isCompensatingAction(action: string): boolean {
  * Never contains an `apc` field or embedded `APC2Credential`.
  */
 export interface SettlementStatusReceipt {
-  receipt_version: 1;
+  receipt_version: 1 | 2;
   receipt_id: string;
   case_id: string;
   canonical_id: string;
@@ -139,6 +143,11 @@ export interface SettlementStatusReceipt {
   merchant_metadata_hash: string;
   source_evidence_hash: string;
   previous_receipt_hash: string;
+  /** Scoped v2 fields (present & cryptographically bound when `receipt_version === 2`). */
+  application_id?: string;
+  beneficiary?: string;
+  auth_context_hash?: string;
+  provenance_hash?: string;
   scheme_id: StatusReceiptSchemeId;
   oracle_key_id: string;
   signature_b64: string;
@@ -162,6 +171,11 @@ export interface StatusReceiptDigestFields {
   merchant_metadata_hash: string | Uint8Array;
   source_evidence_hash: string | Uint8Array;
   previous_receipt_hash: string | Uint8Array;
+  /** Scoped v2 fields (required when `receipt_version === 2`). */
+  application_id?: string;
+  beneficiary?: string;
+  auth_context_hash?: string | Uint8Array;
+  provenance_hash?: string | Uint8Array;
   scheme_id: StatusReceiptSchemeId;
   /** 32-byte key ID as 64-char hex, base64, or Uint8Array. Canonical JSON form: lowercase hex. */
   oracle_key_id: string | Uint8Array;
@@ -170,7 +184,10 @@ export interface StatusReceiptDigestFields {
 export type SignStatusReceiptInput = Omit<
   SettlementStatusReceipt,
   "receipt_version" | "scheme_id" | "oracle_key_id" | "signature_b64"
->;
+> & {
+  /** Pass `2` to sign a scoped v2 receipt (`AlgoPay:StatusReceipt:v2:`); defaults to `1` for backwards compatibility (auto-upgrades to `2` if `auth_context_hash` is provided). */
+  receipt_version?: 1 | 2;
+};
 
 export interface EvidenceBundleProjection {
   payment_state: PaymentState;
@@ -184,6 +201,12 @@ export interface EvidenceBundle {
   canonical_id: string;
   idempotency_key?: string;
   payment_terms_fingerprint: string;
+  /** Optional scoped authorization binding (present for v2 receipt chains). */
+  application_id?: string | null;
+  target_app_id?: number | null;
+  beneficiary?: string | null;
+  auth_context_hash?: string | null;
+  provenance_hash?: string | null;
   projection: EvidenceBundleProjection;
   status_receipts: SettlementStatusReceipt[];
   evidence_snapshots?: Record<string, unknown>;
@@ -238,6 +261,13 @@ export interface VerifyReceiptChainResult {
 export interface VerifyEvidenceBundleOptions {
   expectedOraclePublicKey?: Uint8Array;
   expectedKeyId?: Uint8Array;
+  expectedAppId?: number;
+  expectedGenesisHash?: Uint8Array;
+  /**
+   * Explicitly opt in to verifying against the bundle's self-declared `oracle_public_key_b64`.
+   * STRICTLY for local debugging — never enable in production verification.
+   */
+  allowUntrustedSelfKey?: boolean;
   clockSkewSecs?: number;
   allowCompensating?: boolean;
   ignoreApc2Expiry?: boolean;
@@ -411,11 +441,15 @@ export function computePaymentTermsFingerprint(terms: PaymentTermsInput): string
  * Rejects BLS quorum (`scheme_id === 3`) and any scheme not in `{1, 2, 4}`.
  */
 export function buildStatusReceiptDigest(fields: StatusReceiptDigestFields): Uint8Array {
-  if (fields.receipt_version !== STATUS_RECEIPT_VERSION) {
+  if (
+    fields.receipt_version !== STATUS_RECEIPT_VERSION &&
+    fields.receipt_version !== STATUS_RECEIPT_VERSION_V2
+  ) {
     throw new ConfigError(
-      `Unsupported status receipt_version: ${String(fields.receipt_version)} (expected ${STATUS_RECEIPT_VERSION})`,
+      `Unsupported status receipt_version: ${String(fields.receipt_version)} (expected 1 or 2)`,
     );
   }
+  const isV2 = fields.receipt_version === STATUS_RECEIPT_VERSION_V2;
   if (!PAYMENT_STATE_SET.has(fields.payment_state)) {
     throw new ConfigError(`Invalid payment_state: "${String(fields.payment_state)}"`);
   }
@@ -440,8 +474,8 @@ export function buildStatusReceiptDigest(fields: StatusReceiptDigestFields): Uin
   const prevHash = parseBytes32(fields.previous_receipt_hash, "previous_receipt_hash", false);
   const keyId = parseBytes32(fields.oracle_key_id, "oracle_key_id", true);
 
-  const frame = concatBytes(
-    STATUS_RECEIPT_DOMAIN_BYTES,
+  const parts: Uint8Array[] = [
+    isV2 ? STATUS_RECEIPT_V2_DOMAIN_BYTES : STATUS_RECEIPT_DOMAIN_BYTES,
     uint16BE(fields.receipt_version),
     encodeLen16Utf8(fields.receipt_id, "receipt_id"),
     encodeLen16Utf8(fields.case_id, "case_id"),
@@ -458,11 +492,36 @@ export function buildStatusReceiptDigest(fields: StatusReceiptDigestFields): Uin
     merchantHash,
     evidenceHash,
     prevHash,
-    new Uint8Array([fields.scheme_id]),
-    keyId,
-  );
+  ];
+  if (isV2) {
+    const authContextHash = parseBytes32(
+      fields.auth_context_hash ?? ZERO_HASH_HEX,
+      "auth_context_hash",
+      true,
+    );
+    const provenanceHash = parseBytes32(
+      fields.provenance_hash ?? ZERO_HASH_HEX,
+      "provenance_hash",
+      true,
+    );
+    const encodeOptionalUtf8 = (val: string | undefined): Uint8Array => {
+      if (!val) return new Uint8Array([0, 0]);
+      const encoded = utf8Encode(val);
+      if (encoded.byteLength > 0xffff) {
+        throw new ConfigError("v2 optional field exceeds 65535 UTF-8 bytes");
+      }
+      return concatBytes(uint16BE(encoded.byteLength), encoded);
+    };
+    parts.push(
+      encodeOptionalUtf8(fields.application_id),
+      encodeOptionalUtf8(fields.beneficiary),
+      authContextHash,
+      provenanceHash,
+    );
+  }
+  parts.push(new Uint8Array([fields.scheme_id]), keyId);
 
-  return sha256(frame);
+  return sha256(concatBytes(...parts));
 }
 
 /**
@@ -502,9 +561,18 @@ export async function signStatusReceipt(
   const prevHex = bytesToHex(prevBytes);
   const keyIdBytes = parseBytes32(signer.keyId, "oracle_key_id", false);
   const keyIdHex = bytesToHex(keyIdBytes);
+  const hasScopedFields =
+    input.application_id !== undefined ||
+    input.beneficiary !== undefined ||
+    input.auth_context_hash !== undefined ||
+    input.provenance_hash !== undefined;
+  const version: 1 | 2 =
+    input.receipt_version === 2 || (input.receipt_version === undefined && hasScopedFields)
+      ? STATUS_RECEIPT_VERSION_V2
+      : STATUS_RECEIPT_VERSION;
 
   const unsigned: Omit<SettlementStatusReceipt, "signature_b64"> = {
-    receipt_version: STATUS_RECEIPT_VERSION,
+    receipt_version: version,
     receipt_id: input.receipt_id,
     case_id: input.case_id,
     canonical_id: input.canonical_id,
@@ -520,6 +588,18 @@ export async function signStatusReceipt(
     merchant_metadata_hash: merchantHex,
     source_evidence_hash: evidenceHex,
     previous_receipt_hash: prevHex,
+    ...(version === 2
+      ? {
+          application_id: input.application_id ?? "",
+          beneficiary: input.beneficiary ?? "",
+          auth_context_hash: bytesToHex(
+            parseBytes32(input.auth_context_hash ?? ZERO_HASH_HEX, "auth_context_hash", true),
+          ),
+          provenance_hash: bytesToHex(
+            parseBytes32(input.provenance_hash ?? ZERO_HASH_HEX, "provenance_hash", true),
+          ),
+        }
+      : {}),
     scheme_id: signer.schemeId,
     oracle_key_id: keyIdHex,
   };
@@ -550,10 +630,13 @@ export function verifyStatusReceipt(
       reason: "status receipt must not contain APC-2 field 'apc'",
     };
   }
-  if (receipt.receipt_version !== STATUS_RECEIPT_VERSION) {
+  if (
+    receipt.receipt_version !== STATUS_RECEIPT_VERSION &&
+    receipt.receipt_version !== STATUS_RECEIPT_VERSION_V2
+  ) {
     return {
       valid: false,
-      reason: `unsupported status receipt_version: ${String(receipt.receipt_version)} (expected ${STATUS_RECEIPT_VERSION})`,
+      reason: `unsupported status receipt_version: ${String(receipt.receipt_version)} (expected 1 or 2)`,
     };
   }
   if (!isStatusReceiptScheme(receipt.scheme_id)) {
@@ -859,6 +942,19 @@ function verifyEmbeddedApc2(
     return { valid: false, reason: "invalid base64 encoding in APC-2 credential" };
   }
 
+  if (opts.expectedAppId !== undefined && Number(c.app_id) !== opts.expectedAppId) {
+    return {
+      valid: false,
+      reason: `APC-2 app_id mismatch: expected ${opts.expectedAppId}, got ${c.app_id}`,
+    };
+  }
+  if (opts.expectedGenesisHash && !bytesEqual(genesisHash, opts.expectedGenesisHash)) {
+    return {
+      valid: false,
+      reason: "APC-2 genesis_hash mismatch",
+    };
+  }
+
   const expectedKeyId =
     opts.expectedKeyId ??
     (c.scheme_id !== SCHEME_ID.BLS_QUORUM
@@ -958,32 +1054,38 @@ export function verifyEvidenceBundle(
   }
 
   let oraclePubkey = opts.expectedOraclePublicKey;
-  if (!oraclePubkey && typeof bundle.oracle_public_key_b64 === "string" && bundle.oracle_public_key_b64.length > 0) {
-    try {
-      oraclePubkey = base64ToBytes(bundle.oracle_public_key_b64);
-      warnings.push(
-        "Verification used bundle.oracle_public_key_b64 (self-declared); pin expectedOraclePublicKey in production.",
-      );
-    } catch {
+  if (!oraclePubkey) {
+    if (
+      opts.allowUntrustedSelfKey &&
+      typeof bundle.oracle_public_key_b64 === "string" &&
+      bundle.oracle_public_key_b64.length > 0
+    ) {
+      try {
+        oraclePubkey = base64ToBytes(bundle.oracle_public_key_b64);
+        warnings.push(
+          "UNTRUSTED SELF-KEY: verified against bundle.oracle_public_key_b64 (allowUntrustedSelfKey=true). Do NOT use in production.",
+        );
+      } catch {
+        return {
+          valid: false,
+          reason: "bundle.oracle_public_key_b64 is not valid base64",
+          chain_valid: false,
+          projection_valid: false,
+          snapshots_valid: false,
+          apc2_valid: null,
+        };
+      }
+    } else {
       return {
         valid: false,
-        reason: "bundle.oracle_public_key_b64 is not valid base64",
+        reason:
+          "expectedOraclePublicKey is required (fail-closed). Pass allowUntrustedSelfKey: true only for local debugging.",
         chain_valid: false,
         projection_valid: false,
         snapshots_valid: false,
         apc2_valid: null,
       };
     }
-  }
-  if (!oraclePubkey) {
-    return {
-      valid: false,
-      reason: "expectedOraclePublicKey (or bundle.oracle_public_key_b64) is required",
-      chain_valid: false,
-      projection_valid: false,
-      snapshots_valid: false,
-      apc2_valid: null,
-    };
   }
 
   const chainRes = verifyReceiptChain(bundle.status_receipts, {

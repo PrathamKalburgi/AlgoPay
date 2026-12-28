@@ -4,6 +4,7 @@
 
 import crypto from "node:crypto";
 import { bytesToHex, hexToBytes, utf8ByteLength } from "../bytes.js";
+import { hashPaymentProvenance, type PaymentProvenance } from "../authContext.js";
 import { ConfigError, ProviderAuthError } from "../errors.js";
 import type { OrderStore } from "../stores/types.js";
 import {
@@ -13,7 +14,14 @@ import {
   validatePaymentEvent,
   type PaymentEventV2,
 } from "../validate.js";
-import { getHeader, type HeaderMap, type ParseWebhookResult, type PaymentAdapter } from "./types.js";
+import {
+  getHeader,
+  type HeaderMap,
+  type ParseWebhookResult,
+  type PaymentAdapter,
+  type PaymentStatusLookupResult,
+  type StatusLookupAdapter,
+} from "./types.js";
 
 const HEX_RE = /^[0-9a-f]+$/i;
 
@@ -43,7 +51,7 @@ export interface CreatedRazorpayOrder {
   key_id: string;
 }
 
-export class RazorpayAdapter implements PaymentAdapter {
+export class RazorpayAdapter implements PaymentAdapter, StatusLookupAdapter {
   public readonly provider = "razorpay";
 
   private readonly keyId?: string;
@@ -132,6 +140,14 @@ export class RazorpayAdapter implements PaymentAdapter {
           reason: "Missing payment entity id or amount",
         };
       }
+      if (entity.status !== undefined && entity.status !== "captured") {
+        return {
+          ok: false,
+          ignored: true,
+          code: "IGNORED_STATUS",
+          reason: `Ignoring Razorpay payment status "${String(entity.status)}" (expected "captured")`,
+        };
+      }
 
       const notes = (entity.notes ?? {}) as Record<string, unknown>;
       const action =
@@ -169,7 +185,23 @@ export class RazorpayAdapter implements PaymentAdapter {
         metadata_hash: metadataHash,
       });
 
-      return { ok: true, event };
+      const evidenceDigest = bytesToHex(crypto.createHash("sha256").update(rawBody).digest());
+      const provenance: PaymentProvenance = {
+        source: "razorpay",
+        verification_method: "webhook_hmac",
+        verifier_id: "razorpay:webhook-v1",
+        source_reference: entity.id,
+        evidence_digest: evidenceDigest,
+        settlement_certainty: "final",
+        raw_status: typeof entity.status === "string" ? entity.status : "captured",
+        observed_at:
+          typeof entity.created_at === "number"
+            ? entity.created_at
+            : Math.floor(Date.now() / 1000),
+      };
+      const orderId = typeof entity.order_id === "string" ? entity.order_id : undefined;
+
+      return { ok: true, event, provenance, order_id: orderId };
     } catch (err) {
       return {
         ok: false,
@@ -317,6 +349,74 @@ export class RazorpayAdapter implements PaymentAdapter {
       action,
       metadata_hash_hex: metadataHashHex,
       key_id: this.keyId,
+    };
+  }
+
+  /**
+   * Read-only payment status lookup via Razorpay REST API (`GET /v1/payments/:id`).
+   * Never initiates a charge or capture.
+   */
+  async getPaymentStatus(paymentId: string): Promise<PaymentStatusLookupResult> {
+    if (!this.keyId) {
+      return {
+        status: "UNKNOWN",
+        source: "razorpay-api",
+        source_event_id: `razorpay:${paymentId}:no_key_id`,
+        raw: { error: "Razorpay keyId is not configured" },
+      };
+    }
+    const auth = Buffer.from(`${this.keyId}:${this.keySecret}`).toString("base64");
+    const res = await this.fetchImpl(
+      `https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`,
+      {
+        method: "GET",
+        headers: { Authorization: `Basic ${auth}` },
+      },
+    );
+    const data = (await res.json()) as Record<string, unknown>;
+    if (!res.ok) {
+      return {
+        status: "UNKNOWN",
+        source: "razorpay-api",
+        source_event_id: `razorpay:${paymentId}:http_${res.status}`,
+        raw: { http_status: res.status },
+      };
+    }
+    const rawStatus = typeof data.status === "string" ? data.status.toLowerCase() : "unknown";
+    const status =
+      rawStatus === "captured"
+        ? "SETTLED"
+        : rawStatus === "failed"
+          ? "FAILED"
+          : rawStatus === "authorized" || rawStatus === "created" || rawStatus === "pending"
+            ? "PENDING"
+            : "UNKNOWN";
+    const evidenceDigest = bytesToHex(
+      crypto.createHash("sha256").update(JSON.stringify(data)).digest(),
+    );
+    const provenance: PaymentProvenance = {
+      source: "razorpay",
+      verification_method: "provider_api_lookup",
+      verifier_id: "razorpay:api-v1",
+      source_reference: paymentId,
+      evidence_digest: evidenceDigest,
+      settlement_certainty: status === "SETTLED" ? "final" : "pending",
+      raw_status: rawStatus,
+      observed_at: Math.floor(Date.now() / 1000),
+    };
+    return {
+      status,
+      source: "razorpay-api",
+      source_event_id: `razorpay:${paymentId}:${rawStatus}:${hashPaymentProvenance(provenance).slice(0, 12)}`,
+      provenance,
+      raw: {
+        id: data.id,
+        order_id: data.order_id,
+        status: rawStatus,
+        amount: data.amount,
+        currency: data.currency,
+        method: data.method,
+      },
     };
   }
 }

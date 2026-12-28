@@ -42,6 +42,8 @@ export interface AppEnv {
   RAZORPAY_KEY_SECRET: string | null;
   RAZORPAY_WEBHOOK_SECRET: string | null;
   STRIPE_WEBHOOK_SECRET: string | null;
+  STRIPE_API_KEY: string | null;
+  X402_FACILITATOR_URL: string | null;
   PAYU_MERCHANT_KEY: string | null;
   PAYU_SALT: string | null;
   PHONEPE_SALT_KEY: string | null;
@@ -129,6 +131,8 @@ const RawEnvSchema = z.object({
   RAZORPAY_KEY_SECRET: optStr,
   RAZORPAY_WEBHOOK_SECRET: optStr,
   STRIPE_WEBHOOK_SECRET: optStr,
+  STRIPE_API_KEY: optStr,
+  X402_FACILITATOR_URL: optStr,
   PAYU_MERCHANT_KEY: optStr,
   PAYU_SALT: optStr,
   PHONEPE_SALT_KEY: optStr,
@@ -236,6 +240,8 @@ export function loadEnv(raw: NodeJS.ProcessEnv = process.env): AppEnv {
     RAZORPAY_KEY_SECRET: d.RAZORPAY_KEY_SECRET,
     RAZORPAY_WEBHOOK_SECRET: d.RAZORPAY_WEBHOOK_SECRET,
     STRIPE_WEBHOOK_SECRET: d.STRIPE_WEBHOOK_SECRET,
+    STRIPE_API_KEY: d.STRIPE_API_KEY,
+    X402_FACILITATOR_URL: d.X402_FACILITATOR_URL,
     PAYU_MERCHANT_KEY: d.PAYU_MERCHANT_KEY,
     PAYU_SALT: d.PAYU_SALT,
     PHONEPE_SALT_KEY: d.PHONEPE_SALT_KEY,

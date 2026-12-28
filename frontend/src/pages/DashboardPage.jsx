@@ -760,7 +760,7 @@ function ExplorerTab({ stats }) {
             <div>
               <div style={{ fontWeight: 600, fontSize: "0.95rem", color: result.valid ? "var(--ok-ink)" : "var(--err-ink)" }}>
                 {result.valid
-                  ? `EvidenceBundle Chain Valid — ${result.check.chain?.count ?? 0} Hash-Chained Receipts`
+                  ? `Digest & Hash-Chain Valid (${result.check.chain?.count ?? 0} receipts — sig unchecked in browser)`
                   : "EvidenceBundle Verification Failed"}
               </div>
               <div style={{ color: "var(--ink-muted-light)", fontFamily: "var(--mono)", fontSize: "0.73rem", marginTop: 2 }}>
@@ -1298,7 +1298,7 @@ import {
   FalconOracleSigner,
 } from "@algopayoracle/oracle-sdk";
 
-const signer = FalconOracleSigner.fromSecretKey(secretKeyBytes);
+const signer = FalconOracleSigner.fromSeed(seedBytes);
 const client = new AlgoPayClient({
   signer,
   anchoringEnabled: true,
@@ -1318,20 +1318,20 @@ const result = await client.verifyAndCommit({
 console.log(result.txId, result.credential.scheme_id);`,
 
   razorpay: `import { RazorpayAdapter } from "@algopayoracle/oracle-sdk/adapters";
-import { createRedisOrderStore } from "@algopayoracle/oracle-sdk/stores";
+import { createOrderStore } from "@algopayoracle/oracle-sdk/stores";
 
 const adapter = new RazorpayAdapter({
   keyId:      process.env.RAZORPAY_KEY_ID,
   keySecret:  process.env.RAZORPAY_KEY_SECRET,
-  orderStore: createRedisOrderStore(redis),
+  orderStore: createOrderStore({ redisClient: redis }),
 });
 
 app.post("/webhook/razorpay", async (req, res) => {
-  const event = adapter.parseWebhook(req.rawBody, req.headers["x-razorpay-signature"]);
-  if (!event) return res.status(401).end();
+  const result = adapter.parseWebhook(req.rawBody, req.headers);
+  if (!result.ok) return res.status(result.ignored ? 200 : 401).end();
 
   // Persist PaymentState + outbox row atomically (FOR UPDATE SKIP LOCKED)
-  await enqueueSettlement(event);
+  await enqueueSettlement(result.event);
   res.status(200).json({ ok: true });
 });`,
 
