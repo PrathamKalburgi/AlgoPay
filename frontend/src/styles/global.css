@@ -188,6 +188,15 @@ p {
   margin-inline: auto;
 }
 
+.ap-hero-grid > *,
+.ap-split-layout > *,
+.ap-grid-2 > *,
+.ap-grid-3 > *,
+.ap-grid-4 > *,
+.ap-container [style*="grid"] > * {
+  min-width: 0;
+}
+
 .ap-main {
   min-height: calc(100dvh - var(--nav-h) - 180px);
 }

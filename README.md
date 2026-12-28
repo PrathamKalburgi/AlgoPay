@@ -1,116 +1,169 @@
 # AlgoPay
 
-**Turn successful payments into on-chain permissions.**
+**Let your Algorand contract act on a Razorpay, Stripe or x402 payment.**
 
-Connect **Razorpay**, **Stripe**, or **x402** to your **Algorand** application. AlgoPay verifies the payment and creates a signed authorization your smart contract can check before granting access or executing an action.
+AlgoPay is an open-source toolkit you run yourself. It checks that a payment notification is genuine, signs an authorization with your key, and records it through an oracle contract that your app contract can check before granting access.
 
 ```
-External Payment  →  AlgoPay Verification  →  Scoped APC-2 Authorization  →  Algorand Enforcement
+Customer pays → your backend verifies the webhook → signs → oracle contract → your app contract grants access
 ```
 
-Keep your existing checkout, payment provider, or facilitator. AlgoPay handles cryptographic attestation, lifecycle evidence, and safe verification so your Algorand contracts never have to trust a private webhook flag.
+> **Status:** developer preview on Algorand TestNet. Not audited for MainNet use.
 
-[Developer Console & Docs](https://algopay-oracle.vercel.app/) · [Live API](https://algopay-oracle.onrender.com/health/live) · [TestNet Oracle `#782200127`](https://testnet.explorer.perawallet.app/application/782200127) · [TestNet `EntitlementPass` `#782329563`](https://testnet.explorer.perawallet.app/application/782329563)
+[Website and docs](https://algopay-oracle.vercel.app/) · [Example contract](examples/entitlement-pass/README.md)
 
----
+## Try it locally (no accounts or keys)
 
-## Why AlgoPay?
+You need Node 20 or newer.
 
-- **Scoped, not generic:** Every proof binds the target Algorand app ID, beneficiary address, action, currency, exact integer amount, and source provenance inside a compact binary digest (`AuthorizationContextV1`).
-- **Enforced on-chain:** Your smart contract validates the oracle event in an atomic group, preventing cross-app reuse, wrong-beneficiary claims, and double redemption.
-- **Provider-extensible:** Plug in Razorpay, Stripe, x402 facilitators, or your own HMAC webhook adapter with one consistent verification model.
-- **Post-quantum ready:** Supports Falcon-1024 (default), Hybrid Ed25519 + Falcon-1024, and Ed25519 on-chain with direct wallet-based key governance (Pera, Defly, Lute).
-- **Durable evidence trail:** Tracks payment, fulfillment, and attestation states independently with append-only, hash-chained `StatusReceipt` records and transactional outbox delivery.
+```bash
+git clone https://github.com/PrathamKalburgi/AlgoPay
+cd AlgoPay
+npm install
+npm run build
+DEMO_MODE=true node backend/dist/server.js
+```
 
----
+In Windows PowerShell, replace the last line with `$env:DEMO_MODE="true"; node backend/dist/server.js`.
 
-## Quickstart
+In a second terminal:
 
-### 1. Install the SDK
+```bash
+npm run dev --workspace=frontend
+```
+
+Open http://localhost:5173/#/demo. The sandbox simulates payments; nothing is charged and nothing is sent to the chain.
+
+## Use the SDK
 
 ```bash
 npm install https://github.com/PrathamKalburgi/AlgoPay/releases/download/v2.3/algopayoracle-oracle-sdk-2.3.0.tgz
 ```
 
-### 2. Run the Standalone Example
+Save this as `first.mjs` and run `node first.mjs`. It uses a fake Razorpay webhook, so it needs no network.
 
-```bash
-node sdk/examples/quickstart.js
+```js
+import crypto from "node:crypto";
+import {
+  FalconOracleSigner,
+  ProofVerifier,
+  signPaymentCredential,
+  getKnownGenesisHashBytes,
+} from "@algopayoracle/oracle-sdk";
+import { RazorpayAdapter } from "@algopayoracle/oracle-sdk/adapters";
+
+// A fake webhook, signed locally
+const secret = "demo_webhook_secret";
+const body = JSON.stringify({
+  event: "payment.captured",
+  payload: { payment: { entity: { id: "pay_demo1", amount: 5000, currency: "INR", status: "captured" } } },
+});
+const headers = { "x-razorpay-signature": crypto.createHmac("sha256", secret).update(body).digest("hex") };
+
+// 1. Check the webhook came from the provider
+const razorpay = new RazorpayAdapter({ keySecret: secret });
+const parsed = razorpay.parseWebhook(body, headers);
+if (!parsed.ok) throw new Error(parsed.reason);
+
+// 2. Sign an authorization with your oracle key
+const oracle = FalconOracleSigner.fromSeed(); // random key; load a saved seed in real use
+const credential = await signPaymentCredential(oracle, parsed.event, {
+  genesisHash: getKnownGenesisHashBytes("testnet"),
+  appId: 782200127,
+  network: "testnet",
+  ttlSecs: 300,
+});
+
+// 3. Anyone with your public key can check it
+const verifier = new ProofVerifier({ network: "testnet" });
+const check = verifier.verifyOffchain(credential, { expectedOraclePublicKey: oracle.publicKey });
+console.log(credential.canonical_id, check.valid); // razorpay:pay_demo1 true
 ```
 
-### 3. Verify an Evidence Bundle
+## Put it on TestNet
 
-```bash
-npx algopay verify-bundle evidence.json \
-  --expected-pubkey <ORACLE_PUBKEY_B64_OR_HEX> \
-  --on-chain --expected-app-id 782200127
+You need your own oracle contract, because only a contract's admin can register signing keys. `#782200127` below is our demo instance.
+
+First create your signing key. Save this as `keys.mjs`, run it once, and keep the seed secret.
+
+```js
+import crypto from "node:crypto";
+import { FalconOracleSigner } from "@algopayoracle/oracle-sdk";
+
+const seed = crypto.randomBytes(32);
+const oracle = FalconOracleSigner.fromSeed(seed);
+console.log("ORACLE_FALCON_SEED_HEX=" + seed.toString("hex"));
+console.log("Public key: " + Buffer.from(oracle.publicKey).toString("base64"));
 ```
 
-Browser apps can import the lightweight verifier subpath: `@algopayoracle/oracle-sdk/verify`.
+Then deploy:
 
----
+1. Run the app locally and open **Dashboard → Deploy & Oracle Admin**. Connect a TestNet wallet (Pera, Defly or Lute).
+2. Deploy `AlgoPayOracleV2`, then fund it.
+3. Set a payment policy for your currency and action.
+4. Register the public key printed by `keys.mjs` (`add_oracle`).
+5. Point your backend at it with `ALGO_APP_ID`, `FEE_PAYER_MNEMONIC` and `ORACLE_FALCON_SEED_HEX`. See [`backend/.env.example`](backend/.env.example).
 
-## Live on Algorand TestNet
+Then submit payments from your backend. This continues `first.mjs` above (add the two imports at the top of the file):
 
-| Contract | App ID | Role |
+```js
+import algosdk from "algosdk";
+import { AlgoPayClient } from "@algopayoracle/oracle-sdk";
+
+// The wallet that pays transaction fees
+const account = algosdk.mnemonicToSecretKey(process.env.FEE_PAYER_MNEMONIC);
+
+const client = new AlgoPayClient({
+  signer: FalconOracleSigner.fromSeed(Buffer.from(process.env.ORACLE_FALCON_SEED_HEX, "hex")),
+  feePayer: {
+    addr: account.addr.toString(),
+    transactionSigner: algosdk.makeBasicAccountTransactionSigner(account),
+  },
+  network: "testnet",
+  appId: Number(process.env.ALGO_APP_ID), // your oracle contract
+});
+
+const { txId } = await client.verifyAndCommit(parsed.event);
+console.log(txId);
+```
+
+## Grant access in your own contract
+
+The oracle contract checks the signature, key status, expiry, amount limits and replay. It does **not** know which app or buyer a payment was for.
+
+To bind those, your backend hashes the app ID, buyer, action and price into the authorization (`metadata_hash`), and your contract rebuilds the same hash before granting anything. [`EntitlementPass`](examples/entitlement-pass/README.md) is a complete example: a single-use, revocable pass that only the buyer can redeem (live demo instance: [`#782329563`](https://testnet.explorer.perawallet.app/application/782329563)).
+
+Set prices on your server. Never take the amount from the buyer's request.
+
+## Payment sources
+
+| Source | What the SDK does | Verification status |
 | :--- | :--- | :--- |
-| **`AlgoPayOracleV2`** | [`#782200127`](https://testnet.explorer.perawallet.app/application/782200127) | Oracle registry, scheme policies, global replay locks & ARC-28 `PaymentVerifiedV2` events |
-| **`EntitlementPass`** | [`#782329563`](https://testnet.explorer.perawallet.app/application/782329563) | Reference consuming contract enforcing beneficiary-bound, single-use, revocable entitlements |
+| Razorpay | Webhook check, order creation, status lookup | Live TestNet end-to-end pending |
+| x402 | Facilitator `/verify` and `/settle` | Tested against mock HTTP only |
+| Stripe | Webhook check, status lookup | Not verified on TestNet |
+| Custom | `GenericHmacAdapter` for any HMAC webhook | Yours to verify |
 
-The live TestNet end-to-end flow demonstrates gasless relayer claiming, beneficiary-only redemption, replay protection, and revocation:
+None is verified in production.
 
-```bash
-node examples/entitlement-pass/scripts/deploy_and_verify_testnet.mjs
-```
+## How it works
 
----
+| Term | Meaning |
+| :--- | :--- |
+| APC-2 | The signed payment authorization |
+| `AuthorizationContextV1` | The fixed layout used to hash app, buyer, action and amount |
+| `StatusReceipt` | A signed, chained log of payment and delivery status, kept off-chain |
+| `AlgoPayOracleV2` | The contract that checks authorizations and blocks reuse |
 
-## Supported Integrations
+Signatures use Falcon-1024 (post-quantum) by default, with Ed25519 and hybrid options.
 
-| Integration | Capabilities | Package |
-| :--- | :--- | :--- |
-| **Razorpay** | HMAC webhooks, order creation, read-only status lookup | `@algopayoracle/oracle-sdk/adapters` |
-| **x402 Protocol** | Facilitator `/verify` & `/settle`, `settlement_pending` handling | `@algopayoracle/oracle-sdk/adapters/x402` |
-| **Stripe** | `Stripe-Signature` webhooks, read-only PaymentIntent lookup | `@algopayoracle/oracle-sdk/adapters` |
-| **Custom** | Extensible `GenericHmacAdapter` | `@algopayoracle/oracle-sdk/adapters` |
+An on-chain record proves that your oracle key asserted a payment. It does not prove that money moved.
 
-> Live deployments are currently on Algorand **TestNet** (developer preview). Check provider integration details in the [Developer Platform](https://algopay-oracle.vercel.app/#/integrations).
+## More
 
----
-
-## Architecture & Trust Model
-
-- **External Payment Source** executes and settles the payment.
-- **AlgoPay** verifies source evidence, tracks lifecycle receipts, and signs a scoped `APC-2` credential.
-- **`AlgoPayOracleV2`** enforces signature validity, oracle status, policy limits, expiry, and global replay protection on-chain.
-- **Your Algorand App** reconstructs `AuthorizationContextV1` to enforce `target_app_id`, `beneficiary`, and entitlement rules (single-use, non-transferable, revocable).
-
-On-chain proofs verify that an authorized oracle committed a signed assertion at a confirmed round.
-
----
-
-## Run Locally
-
-```bash
-npm run build
-npm run test:sdk
-npm run test:backend
-npm run lint:frontend
-
-# Cross-language AuthorizationContextV1 parity + read-only TestNet smoke
-contracts/.venv/Scripts/python.exe -m pytest \
-  examples/entitlement-pass/tests/test_auth_context_parity.py \
-  contracts/tests/test_testnet_smoke.py -v
-```
-
----
-
-## Documentation
-
-- [Flagship `EntitlementPass` Example & TestNet Proofs](examples/entitlement-pass/README.md)
-- [Design Rationale & Evolution](docs/why-evidence-and-recovery.md)
-- [MainNet Migration Runbook](docs/runbooks/mainnet-pq-admin-migration.md)
-- [2027 ML-DSA Staging ADR](docs/adr/001-2027-mldsa-chunked-staging.md)
+- [Why there are status receipts and recovery](docs/why-evidence-and-recovery.md)
+- [MainNet migration runbook](docs/runbooks/mainnet-pq-admin-migration.md)
+- [ML-DSA staging decision](docs/adr/001-2027-mldsa-chunked-staging.md)
 
 ## License
 

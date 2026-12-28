@@ -7,11 +7,11 @@ import { formatMinorAmount, formatNetworkLabel, schemeBadge } from "../lib/forma
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 const CONSOLE_TABS = [
-  { id: "overview", label: "Applications & Overview" },
+  { id: "overview", label: "Overview" },
   { id: "authorizations", label: "Authorizations" },
-  { id: "verify", label: "Evidence & Verification" },
+  { id: "verify", label: "Verification" },
   { id: "setup", label: "SDK Setup" },
-  { id: "admin", label: "Oracle Admin (Advanced)" },
+  { id: "admin", label: "Deploy & Oracle Admin" },
 ];
 
 const SDK_SETUP_TABS = [
@@ -474,8 +474,8 @@ export default function DashboardPage() {
       <div className="ap-page-head">
         <div className="ap-container" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "end", gap: 16 }}>
           <div>
-            <div className="ap-kicker">AlgoPay Console · Workspace: {workspaceLabel}</div>
-            <h1 className="ap-page-title">Developer Console</h1>
+            <div className="ap-kicker">Dashboard · Workspace: {workspaceLabel}</div>
+            <h1 className="ap-page-title">Dashboard</h1>
             <p className="ap-page-lead">
               Inspect verified authorizations, provider activity, offline evidence bundles, and
               oracle administration.
@@ -494,7 +494,7 @@ export default function DashboardPage() {
 
       <div className="ap-container ap-split-layout">
         <aside className="ap-sidebar" aria-label="Console navigation">
-          <div className="ap-sidebar-label">Console</div>
+          <div className="ap-sidebar-label">Dashboard</div>
           {CONSOLE_TABS.map((t) => (
             <button
               key={t.id}

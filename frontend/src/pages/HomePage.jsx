@@ -18,7 +18,7 @@ const FLOW_RAILS = {
     label: "x402",
     step1Title: "x402 facilitator settlement",
     step1Badge: "Settled",
-    step1Meta: "TestNet USDC (ASA 10458941) · /verify + /settle confirmed",
+    step1Meta: "TestNet USDC (ASA 10458941) · Mock-HTTP tested",
     step2Title: "APC-2 authorization",
     step2Badge: "Signed",
     step2Meta: "Resource terms · Payer · Network · Provenance hash bound",
@@ -80,24 +80,27 @@ const authContextHash = hashAuthorizationContextHex({
 });`,
   },
   {
-    id: "razorpay",
-    label: "Razorpay Webhook",
-    code: `import { RazorpayAdapter } from "@algopayoracle/oracle-sdk/adapters";
+    id: "webhook-sign-submit",
+    label: "Webhook → Sign → Submit",
+    code: `import crypto from "node:crypto";
+import algosdk from "algosdk";
+import { AlgoPayClient, FalconOracleSigner } from "@algopayoracle/oracle-sdk";
+import { RazorpayAdapter } from "@algopayoracle/oracle-sdk/adapters";
 
-const adapter = new RazorpayAdapter({
-  keyId: process.env.RAZORPAY_KEY_ID,
-  keySecret: process.env.RAZORPAY_KEY_SECRET,
-  webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET,
+// 1. Verify webhook HMAC
+const razorpay = new RazorpayAdapter({ keySecret: process.env.RAZORPAY_WEBHOOK_SECRET });
+const parsed = razorpay.parseWebhook(rawBody, headers);
+if (!parsed.ok) throw new Error(parsed.reason);
+
+// 2. Sign & submit using YOUR registered oracle key and contract
+const acct = algosdk.mnemonicToSecretKey(process.env.FEE_PAYER_MNEMONIC);
+const client = new AlgoPayClient({
+  signer: FalconOracleSigner.fromSeed(Buffer.from(process.env.ORACLE_FALCON_SEED_HEX, "hex")),
+  feePayer: { addr: acct.addr.toString(), transactionSigner: algosdk.makeBasicAccountTransactionSigner(acct) },
+  network: "testnet",
+  appId: Number(process.env.ALGO_APP_ID),
 });
-
-app.post("/webhook/razorpay", async (req, res) => {
-  const result = adapter.parseWebhook(req.rawBody, req.headers);
-  if (!result.ok) return res.status(result.ignored ? 200 : 401).end();
-
-  // result.event -> normalized PaymentEventV2 (exact minor units)
-  // result.provenance -> verification_method, evidence_digest, raw_status
-  res.status(200).json({ ok: true, id: result.event.canonical_id });
-});`,
+const { txId } = await client.verifyAndCommit(parsed.event);`,
   },
   {
     id: "verify-cli",
@@ -155,15 +158,16 @@ export default function HomePage() {
             </div>
             <div className="ap-hero-actions">
               <a href="#/docs" className="ap-btn ap-btn--primary">
-                Start building
+                Run it locally
               </a>
-              <a href="#/integrations" className="ap-btn ap-btn--secondary">
-                Explore integrations
-              </a>
-              <a href="#/docs" className="ap-btn ap-btn--ghost">
-                View documentation →
+              <a href="#/demo" className="ap-btn ap-btn--secondary">
+                Try the sandbox
               </a>
             </div>
+            <p style={{ fontSize: "0.82rem", color: "var(--ink-muted)", marginTop: 14 }}>
+              Open-source &amp; self-hosted (Node 20+). Your backend builds <code>metadata_hash</code>{" "}
+              and signs with your own oracle key; <code>#782200127</code> is our TestNet demo instance.
+            </p>
           </div>
 
           <div className="ap-flow-panel" aria-label="Payment to Algorand authorization flow">
