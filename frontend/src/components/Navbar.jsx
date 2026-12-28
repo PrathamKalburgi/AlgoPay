@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { id: "integrations", label: "Integrations", href: "#/integrations" },
   { id: "api", label: "API Reference", href: "#/api" },
   { id: "examples", label: "Examples", href: "#/examples" },
+  { id: "demo", label: "Sandbox", href: "#/demo" },
   { id: "dashboard", label: "Dashboard", href: "#/dashboard" },
 ];
 
