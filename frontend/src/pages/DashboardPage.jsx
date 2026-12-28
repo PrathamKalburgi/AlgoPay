@@ -7,11 +7,11 @@ import { formatMinorAmount, formatNetworkLabel, schemeBadge } from "../lib/forma
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 const CONSOLE_TABS = [
-  { id: "overview", label: "Overview" },
+  { id: "overview", label: "Applications & Overview" },
   { id: "authorizations", label: "Authorizations" },
-  { id: "verify", label: "Verification Tool" },
+  { id: "verify", label: "Evidence & Verification" },
   { id: "setup", label: "SDK Setup" },
-  { id: "admin", label: "Oracle Admin" },
+  { id: "admin", label: "Oracle Admin (Advanced)" },
 ];
 
 const SDK_SETUP_TABS = [
@@ -359,6 +359,7 @@ export default function DashboardPage() {
         key: c.case_id,
         case_id: c.case_id,
         canonical_id: c.canonical_id,
+        application_id: c.application_id || (c.target_app_id ? `app:${c.target_app_id}` : "Unscoped"),
         provider: c.provider,
         beneficiary: c.beneficiary || "—",
         action: c.action,
@@ -376,6 +377,7 @@ export default function DashboardPage() {
         key: t.canonical_id,
         case_id: null,
         canonical_id: t.canonical_id,
+        application_id: "Legacy settlement",
         provider: t.provider,
         beneficiary: "—",
         action: t.action,
@@ -410,6 +412,25 @@ export default function DashboardPage() {
     () => new Set(rows.map((r) => String(r.provider || "").toLowerCase())),
     [rows],
   );
+
+  // Derive application-centric view strictly from real recorded cases/transactions.
+  const applications = useMemo(() => {
+    const map = new Map();
+    for (const r of rows) {
+      const appKey = r.application_id || "Unscoped";
+      const cur = map.get(appKey) || {
+        id: appKey,
+        count: 0,
+        actions: new Set(),
+        providers: new Set(),
+      };
+      cur.count += 1;
+      if (r.action) cur.actions.add(r.action);
+      if (r.provider) cur.providers.add(String(r.provider).toLowerCase());
+      map.set(appKey, cur);
+    }
+    return [...map.values()];
+  }, [rows]);
 
   const exportCaseEvidence = async (caseId) => {
     try {
@@ -474,21 +495,15 @@ export default function DashboardPage() {
             <>
               <div className="ap-grid-4">
                 <div className="ap-card" style={{ padding: 18 }}>
-                  <div className="eyebrow">Oracle App ID</div>
+                  <div className="eyebrow">Observed Applications</div>
                   <div className="ap-tabular" style={{ fontSize: "1.45rem", fontWeight: 700, marginTop: 6 }}>
-                    {stats?.app_id ? `#${stats.app_id}` : "—"}
+                    {stats || rows.length > 0 ? applications.length : "—"}
                   </div>
                 </div>
                 <div className="ap-card" style={{ padding: 18 }}>
-                  <div className="eyebrow">Attestations</div>
+                  <div className="eyebrow">Issued Authorizations</div>
                   <div className="ap-tabular" style={{ fontSize: "1.45rem", fontWeight: 700, marginTop: 6 }}>
                     {stats ? stats.total_verified : "—"}
-                  </div>
-                </div>
-                <div className="ap-card" style={{ padding: 18 }}>
-                  <div className="eyebrow">Active Oracles</div>
-                  <div className="ap-tabular" style={{ fontSize: "1.45rem", fontWeight: 700, marginTop: 6 }}>
-                    {stats ? stats.active_oracle_count : "—"}
                   </div>
                 </div>
                 <div className="ap-card" style={{ padding: 18 }}>
@@ -497,6 +512,54 @@ export default function DashboardPage() {
                     {stats || cases.length > 0 ? pendingCount : "—"}
                   </div>
                 </div>
+                <div className="ap-card" style={{ padding: 18 }}>
+                  <div className="eyebrow">Oracle Contract</div>
+                  <div className="ap-tabular" style={{ fontSize: "1.2rem", fontWeight: 700, marginTop: 10 }}>
+                    {stats?.app_id ? `#${stats.app_id}` : "—"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="ap-card" style={{ padding: 20 }}>
+                <h2 style={{ fontSize: "1.05rem", marginBottom: 6 }}>Applications &amp; permitted actions</h2>
+                <p style={{ fontSize: "0.85rem", color: "var(--ink-muted)", marginBottom: 14 }}>
+                  Derived strictly from recorded authorizations returned by the API (no placeholder apps).
+                </p>
+                {applications.length === 0 ? (
+                  <div style={{ fontSize: "0.875rem", color: "var(--ink-muted)", padding: "8px 0" }}>
+                    {apiError
+                      ? "Unavailable while the backend API cannot be reached."
+                      : "No application-scoped authorizations recorded yet."}
+                  </div>
+                ) : (
+                  <div className="ap-grid-2">
+                    {applications.map((app) => (
+                      <div
+                        key={app.id}
+                        style={{
+                          padding: 14,
+                          borderRadius: 10,
+                          border: "1px solid var(--border)",
+                          background: "var(--bg)",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                          <code style={{ fontSize: "0.8rem", fontWeight: 600 }}>{app.id}</code>
+                          <span className="ap-badge ap-badge--info ap-tabular">{app.count} auths</span>
+                        </div>
+                        <div style={{ fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+                          Actions: {[...app.actions].join(", ") || "—"}
+                        </div>
+                        <div style={{ fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+                          Providers: {[...app.providers].join(", ") || "—"}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="ap-card" style={{ padding: 20 }}>
@@ -594,17 +657,18 @@ export default function DashboardPage() {
                   <thead>
                     <tr>
                       <th scope="col">Source / ID</th>
-                      <th scope="col">Action</th>
+                      <th scope="col">Application</th>
+                      <th scope="col">Permitted Action</th>
                       <th scope="col">Amount</th>
                       <th scope="col">Beneficiary</th>
                       <th scope="col">Status</th>
-                      <th scope="col">Algorand Tx</th>
+                      <th scope="col">Evidence / Tx</th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.length === 0 ? (
                       <tr>
-                        <td colSpan={6} style={{ color: "var(--ink-muted)", padding: 24, textAlign: "center" }}>
+                        <td colSpan={7} style={{ color: "var(--ink-muted)", padding: 24, textAlign: "center" }}>
                           {loading
                             ? "Loading live records…"
                             : apiError
@@ -621,6 +685,7 @@ export default function DashboardPage() {
                             </div>
                             <code style={{ fontSize: "0.75rem" }}>{r.canonical_id}</code>
                           </td>
+                          <td><code style={{ fontSize: "0.74rem" }}>{r.application_id}</code></td>
                           <td><code>{r.action}</code></td>
                           <td className="ap-tabular">{r.amount}</td>
                           <td>

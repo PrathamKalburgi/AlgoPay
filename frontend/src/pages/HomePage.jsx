@@ -108,6 +108,29 @@ app.post("/webhook/razorpay", async (req, res) => {
   },
 ];
 
+const ENTITLEMENT_PAYLOAD_SAMPLE = `{
+  "oracle_app_id": 782200127,
+  "target_app_id": 782200999,
+  "application_id": "app:entitlement-pass",
+  "beneficiary": "VUXFD5...7OQNQQ",
+  "action": "pass:access",
+  "currency": "INR",
+  "amount_minor": 5000,
+  "canonical_id": "razorpay:pay_Q9xK3...",
+  "metadata_hash": "<sha256('AlgoPay:AuthContext:v1:' || ...)>"
+}`;
+
+const ENTITLEMENT_CHECK_SNIPPET = `# examples/entitlement-pass/contracts/EntitlementPass.py
+assert idx < Txn.group_index
+oracle_txn = gtxn.ApplicationCallTransaction(idx)
+assert oracle_txn.app_id.id == self.oracle_app_id
+log0 = oracle_txn.logs(UInt64(0))
+assert op.extract(log0, 0, 4) == b"\\x0e\\x78\\x88\\x9e"  # PaymentVerifiedV2
+
+# Reconstruct Option A binary preimage using Global.current_application_id
+assert op.extract(log0, 68, 32) == op.sha256(preimage)
+assert box_key not in self.entitlements  # single-claim replay lock`;
+
 export default function HomePage() {
   const [railKey, setRailKey] = useState("razorpay");
   const rail = FLOW_RAILS[railKey];
@@ -131,7 +154,7 @@ export default function HomePage() {
               <a href="#/integrations" className="ap-btn ap-btn--secondary">
                 Explore integrations
               </a>
-              <a href="#/examples" className="ap-btn ap-btn--ghost">
+              <a href="#/docs" className="ap-btn ap-btn--ghost">
                 View documentation →
               </a>
             </div>
@@ -139,8 +162,8 @@ export default function HomePage() {
 
           <div className="ap-flow-panel" aria-label="Payment to Algorand authorization flow">
             <div className="ap-flow-header">
-              <span>Example integration</span>
-              <span className="ap-badge ap-badge--ok">TestNet</span>
+              <span>Illustrative flow (not live verification)</span>
+              <span className="ap-badge">Sample · TestNet</span>
             </div>
 
             <div
@@ -244,8 +267,45 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Quickstart code */}
+      {/* Flagship outcome: Razorpay -> AlgoPay -> APC-2 -> EntitlementPass */}
       <section className="ap-section ap-section--white">
+        <div className="ap-container">
+          <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 16, marginBottom: 24, alignItems: "end" }}>
+            <div style={{ maxWidth: "60ch" }}>
+              <div className="ap-kicker">Flagship example · Razorpay → AlgoPay → APC-2 → EntitlementPass</div>
+              <h2 style={{ fontSize: "clamp(1.4rem, 2.4vw, 1.85rem)", marginTop: 6, letterSpacing: "-0.02em" }}>
+                From a verified Razorpay payment to an enforced Algorand entitlement
+              </h2>
+              <p style={{ color: "var(--ink-secondary)", marginTop: 8 }}>
+                Instead of trusting a private database flag, AlgoPay binds the payment to a
+                specific Algorand app and beneficiary. Any relayer can submit the atomic group; only{" "}
+                <code>box.beneficiary</code> can redeem it.
+              </p>
+            </div>
+            <a href="#/examples" className="ap-btn ap-btn--secondary ap-btn--sm">
+              Open full EntitlementPass example →
+            </a>
+          </div>
+
+          <div className="ap-grid-2">
+            <div>
+              <div className="eyebrow" style={{ marginBottom: 8 }}>
+                1. Scoped authorization committed to APC-2
+              </div>
+              <CodeBlock filename="AuthorizationContextV1 (sample payload)" code={ENTITLEMENT_PAYLOAD_SAMPLE} />
+            </div>
+            <div>
+              <div className="eyebrow" style={{ marginBottom: 8 }}>
+                2. Consuming contract verification (PuyaPy)
+              </div>
+              <CodeBlock filename="EntitlementPass.py" code={ENTITLEMENT_CHECK_SNIPPET} />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Quickstart code */}
+      <section className="ap-section">
         <div className="ap-container">
           <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 16, marginBottom: 24, alignItems: "end" }}>
             <div style={{ maxWidth: "54ch" }}>
@@ -254,8 +314,8 @@ export default function HomePage() {
                 Add scoped payment verification in minutes
               </h2>
             </div>
-            <a href="#/examples" className="ap-btn ap-btn--secondary ap-btn--sm">
-              See EntitlementPass example →
+            <a href="#/docs" className="ap-btn ap-btn--secondary ap-btn--sm">
+              Read complete quickstart →
             </a>
           </div>
           <CodeBlock tabs={QUICKSTART_TABS} />
