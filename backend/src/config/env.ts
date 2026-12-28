@@ -33,6 +33,8 @@ export interface AppEnv {
   SSE_TOKEN_TTL_SECS: number;
   SSE_MAX_GLOBAL: number;
   SSE_MAX_PER_IP: number;
+  READ_API_KEY: string | null;
+  PUBLIC_READ_ENABLED: boolean;
   ADMIN_SESSION_SECRET: string;
   ADMIN_MTLS_REQUIRED: boolean;
   ALLOWED_ORIGINS: string[];
@@ -44,6 +46,8 @@ export interface AppEnv {
   STRIPE_WEBHOOK_SECRET: string | null;
   STRIPE_API_KEY: string | null;
   X402_FACILITATOR_URL: string | null;
+  X402_PAY_TO: string | null;
+  X402_NETWORK_CAIP2: string | null;
   PAYU_MERCHANT_KEY: string | null;
   PAYU_SALT: string | null;
   PHONEPE_SALT_KEY: string | null;
@@ -122,6 +126,8 @@ const RawEnvSchema = z.object({
   SSE_TOKEN_TTL_SECS: intFromStr(900, 30),
   SSE_MAX_GLOBAL: intFromStr(200, 1),
   SSE_MAX_PER_IP: intFromStr(3, 1),
+  READ_API_KEY: optStr,
+  PUBLIC_READ_ENABLED: boolFromStr(false),
   ADMIN_SESSION_SECRET: optStr,
   ADMIN_MTLS_REQUIRED: boolFromStr(false),
   ALLOWED_ORIGINS: optStr,
@@ -133,6 +139,8 @@ const RawEnvSchema = z.object({
   STRIPE_WEBHOOK_SECRET: optStr,
   STRIPE_API_KEY: optStr,
   X402_FACILITATOR_URL: optStr,
+  X402_PAY_TO: optStr,
+  X402_NETWORK_CAIP2: optStr,
   PAYU_MERCHANT_KEY: optStr,
   PAYU_SALT: optStr,
   PHONEPE_SALT_KEY: optStr,
@@ -231,6 +239,8 @@ export function loadEnv(raw: NodeJS.ProcessEnv = process.env): AppEnv {
     SSE_TOKEN_TTL_SECS: d.SSE_TOKEN_TTL_SECS,
     SSE_MAX_GLOBAL: d.SSE_MAX_GLOBAL,
     SSE_MAX_PER_IP: d.SSE_MAX_PER_IP,
+    READ_API_KEY: d.READ_API_KEY,
+    PUBLIC_READ_ENABLED: d.PUBLIC_READ_ENABLED,
     ADMIN_SESSION_SECRET: d.ADMIN_SESSION_SECRET ?? adminSecretFallback,
     ADMIN_MTLS_REQUIRED: d.ADMIN_MTLS_REQUIRED,
     ALLOWED_ORIGINS: allowedOrigins,
@@ -242,6 +252,8 @@ export function loadEnv(raw: NodeJS.ProcessEnv = process.env): AppEnv {
     STRIPE_WEBHOOK_SECRET: d.STRIPE_WEBHOOK_SECRET,
     STRIPE_API_KEY: d.STRIPE_API_KEY,
     X402_FACILITATOR_URL: d.X402_FACILITATOR_URL,
+    X402_PAY_TO: d.X402_PAY_TO,
+    X402_NETWORK_CAIP2: d.X402_NETWORK_CAIP2,
     PAYU_MERCHANT_KEY: d.PAYU_MERCHANT_KEY,
     PAYU_SALT: d.PAYU_SALT,
     PHONEPE_SALT_KEY: d.PHONEPE_SALT_KEY,

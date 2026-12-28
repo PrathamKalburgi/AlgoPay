@@ -35,7 +35,15 @@ function setupTestApp() {
     keySecret: env.RAZORPAY_KEY_SECRET!,
     webhookSecret: env.RAZORPAY_WEBHOOK_SECRET!,
     orderStore,
-    fetchImpl: async (_url, init) => {
+    fetchImpl: async (url, init) => {
+      const u = String(url);
+      if (init?.method === "GET" || u.includes("/v1/payments/")) {
+        const paymentId = u.split("/").pop() ?? "pay_mock";
+        return new Response(
+          JSON.stringify({ id: paymentId, status: "captured", amount: 10050, currency: "INR" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
       const body = JSON.parse(String(init?.body ?? "{}")) as { amount: number; currency: string };
       return new Response(
         JSON.stringify({ id: "order_rzp_123", amount: body.amount, currency: body.currency }),

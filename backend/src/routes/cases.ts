@@ -51,6 +51,8 @@ export interface CasesRouterDeps {
   appId: number | null;
   explorerBase: string;
   requireOperatorAuth?: (req: Request, res: Response) => boolean;
+  /** Enforce auth on read-only case/evidence/SSE endpoints in production unless PUBLIC_READ_ENABLED=true. */
+  requireReadAuth?: (req: Request, res: Response) => boolean;
 }
 
 export function serializeCaseSummary(c: PaymentCaseRecord, explorerBase: string) {
@@ -105,8 +107,11 @@ function parseAfterSequence(req: Request): number {
 export function createCasesRouter(deps: CasesRouterDeps): Router {
   const router = express.Router();
   const oraclePubKeyB64 = bytesToBase64(deps.receiptSigner.publicKey);
+  const checkRead = (req: Request, res: Response): boolean =>
+    deps.requireReadAuth ? deps.requireReadAuth(req, res) : true;
 
   router.get("/cases", async (req: Request, res: Response) => {
+    if (!checkRead(req, res)) return;
     const rawLimit = Number(req.query.limit ?? 25);
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.floor(rawLimit), 1), 100) : 25;
     const paymentState =
@@ -120,6 +125,7 @@ export function createCasesRouter(deps: CasesRouterDeps): Router {
   });
 
   router.get("/cases/:caseId", async (req: Request, res: Response) => {
+    if (!checkRead(req, res)) return;
     const caseId = String(req.params.caseId);
     const record = await deps.caseRepo.getCaseById(caseId);
     if (!record) {
@@ -130,6 +136,7 @@ export function createCasesRouter(deps: CasesRouterDeps): Router {
   });
 
   router.get("/cases/:caseId/evidence", async (req: Request, res: Response) => {
+    if (!checkRead(req, res)) return;
     const caseId = String(req.params.caseId);
     const record = await deps.caseRepo.getCaseById(caseId);
     if (!record) {
@@ -155,6 +162,7 @@ export function createCasesRouter(deps: CasesRouterDeps): Router {
   // Cursor-based SSE replay from persistent `evidence_events`.
   // Redis Pub/Sub is used strictly as a wake-up ping so dropped pings never lose events.
   router.get("/cases/:caseId/events", async (req: Request, res: Response) => {
+    if (!checkRead(req, res)) return;
     const caseId = String(req.params.caseId);
     const record = await deps.caseRepo.getCaseById(caseId);
     if (!record) {

@@ -37,7 +37,7 @@ jobs:
       - run: npm test --workspace=algopay-oracle-backend
 
   frontend:
-    name: Frontend (lint, build)
+    name: Frontend (SDK build, lint, build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,11 +46,12 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
+      - run: npm run build --workspace=@algopayoracle/oracle-sdk
       - run: npm run lint --workspace=frontend
       - run: npm run build --workspace=frontend
 
   contracts-and-parity:
-    name: Contracts & AuthorizationContextV1 Parity
+    name: Contracts, EntitlementPass & Parity
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -62,8 +63,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: npm ci && npm run build --workspace=@algopayoracle/oracle-sdk
-      - run: pip install pytest algopy
-      - run: pytest examples/entitlement-pass/tests/test_auth_context_parity.py -v
+      - run: pip install pytest py-algorand-sdk puyapy
+      - name: Compile EntitlementPass.py (ARC-56 + TEAL)
+        run: puyapy examples/entitlement-pass/contracts/EntitlementPass.py --out-dir /tmp/entitlement-build --output-arc56
+      - name: Cross-language AuthorizationContextV1 parity
+        run: pytest examples/entitlement-pass/tests/test_auth_context_parity.py -v
       - name: Read-only TestNet smoke (#782200127)
-        continue-on-error: true
         run: pytest contracts/tests/test_testnet_smoke.py -v

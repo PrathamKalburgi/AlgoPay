@@ -140,6 +140,18 @@ export async function createWorkerRuntime(env: AppEnv): Promise<WorkerRuntime> {
         if (req.provider === "stripe" && stripeLookup) {
           return stripeLookup.getPaymentStatus(req.payment_id);
         }
+        if (req.provider === "x402") {
+          return {
+            status: "UNKNOWN",
+            source: "x402-facilitator-no-status-api",
+            source_event_id: `${req.case_id}:x402_lookup:${Date.now()}`,
+            raw: {
+              provider: "x402",
+              facilitator_url: env.X402_FACILITATOR_URL ?? "unconfigured",
+              note: "x402 facilitators do not expose a universal historical status GET API; manual review or re-submit settlement evidence required.",
+            },
+          };
+        }
         return {
           status: "UNKNOWN",
           source: "no_lookup_configured",

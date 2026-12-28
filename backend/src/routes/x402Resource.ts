@@ -41,6 +41,8 @@ export interface X402ResourceRouterDeps {
   explorerBase: string;
   catalog: Record<string, X402ResourceCatalogEntry>;
   anchoringEnabled: boolean;
+  /** Optional real resource fulfillment callback; without it, fulfillment stays IN_PROGRESS after payment settles. */
+  fulfillResource?: (req: { slug: string; caseId: string; beneficiary: string }) => Promise<unknown>;
 }
 
 function getHeaderStr(req: Request, name: string): string | null {
@@ -68,13 +70,29 @@ export function createX402ResourceRouter(deps: X402ResourceRouterDeps): Router {
       resource: `/x402/v2/resource/${slug}`,
     };
 
+    const termsFp = computePaymentTermsFingerprint({
+      method: "POST",
+      path: requirements.resource!,
+      amount_minor: entry.amount_minor,
+      currency: entry.currency,
+      payTo: deps.payTo,
+    });
+
     const idempotencyKey = getHeaderStr(req, "idempotency-key");
     if (idempotencyKey) {
       const existing = await deps.caseRepo.getCaseByIdempotencyKey(idempotencyKey);
       if (existing) {
+        if (existing.payment_terms_fingerprint !== termsFp) {
+          res.status(409).json({
+            error: "idempotency key reused with mismatched payment terms",
+            code: "TERMS_MISMATCH",
+            duplicate_charge: false,
+          });
+          return;
+        }
         if (existing.payment_state === "SETTLED") {
           res.status(200).json({
-            delivered: true,
+            delivered: existing.fulfillment_state === "DELIVERED",
             duplicate_charge: false,
             case: serializeCaseSummary(existing, deps.explorerBase),
           });
@@ -135,13 +153,6 @@ export function createX402ResourceRouter(deps: X402ResourceRouterDeps): Router {
     const canonicalId = `x402:${paymentId}`;
     const effectiveKey = idempotencyKey ?? `x402_idem_${crypto.randomUUID().replace(/-/g, "")}`;
     const beneficiary = verified.payer ?? "";
-    const termsFp = computePaymentTermsFingerprint({
-      method: "POST",
-      path: requirements.resource!,
-      amount_minor: entry.amount_minor,
-      currency: entry.currency,
-      payTo: deps.payTo,
-    });
     const issuedAt = Math.floor(Date.now() / 1000);
     const expiresAt = issuedAt + 600;
     const provHash = hashPaymentProvenance(provenance);
@@ -184,7 +195,8 @@ export function createX402ResourceRouter(deps: X402ResourceRouterDeps): Router {
         currency: entry.currency,
         action: `x402:${slug}`,
         payment_state: isSettled ? "SETTLED" : "SETTLEMENT_PENDING",
-        fulfillment_state: isSettled ? "DELIVERED" : "NOT_STARTED",
+        // Keep PaymentState and FulfillmentState strictly separate: never claim DELIVERED without running a fulfillment handler.
+        fulfillment_state: isSettled ? "IN_PROGRESS" : "NOT_STARTED",
         attestation_state:
           isSettled && deps.anchoringEnabled ? "QUEUED" : "SKIPPED_OFFCHAIN_ONLY",
         anchoring_enabled: isSettled && deps.anchoringEnabled,
@@ -218,11 +230,31 @@ export function createX402ResourceRouter(deps: X402ResourceRouterDeps): Router {
       deps.receiptSigner,
     );
 
+    let finalCase = created.caseRecord;
+    let artifact: unknown = null;
+    if (isSettled && deps.fulfillResource) {
+      artifact = await deps.fulfillResource({ slug, caseId, beneficiary });
+      const delivered = await deps.caseRepo.appendEventAndReceipt(
+        {
+          case_id: caseId,
+          event_type: "RESOURCE_DELIVERED",
+          source: "x402-resource-handler",
+          source_event_id: `x402:${paymentId}:delivered`,
+          fulfillment_state: "DELIVERED",
+          delivered_artifact_json: artifact,
+          payload: { slug, delivery_digest: canonicalJsonHash(artifact) },
+        },
+        deps.receiptSigner,
+      );
+      finalCase = delivered.caseRecord;
+    }
+
     res.status(isSettled ? 200 : 202).json({
-      delivered: isSettled,
+      delivered: finalCase.fulfillment_state === "DELIVERED",
       duplicate_charge: false,
       status: isSettled ? "settled" : "settlement_pending",
-      case: serializeCaseSummary(created.caseRecord, deps.explorerBase),
+      ...(artifact !== null ? { artifact } : {}),
+      case: serializeCaseSummary(finalCase, deps.explorerBase),
     });
   });
 

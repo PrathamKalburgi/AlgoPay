@@ -523,7 +523,7 @@ export default function DashboardPage() {
               <div className="ap-card" style={{ padding: 20 }}>
                 <h2 style={{ fontSize: "1.05rem", marginBottom: 6 }}>Applications &amp; permitted actions</h2>
                 <p style={{ fontSize: "0.85rem", color: "var(--ink-muted)", marginBottom: 14 }}>
-                  Derived strictly from recorded authorizations returned by the API (no placeholder apps).
+                  Derived strictly from recorded authorizations returned by the API (app registration and API-key IAM are not yet part of this console).
                 </p>
                 {applications.length === 0 ? (
                   <div style={{ fontSize: "0.875rem", color: "var(--ink-muted)", padding: "8px 0" }}>

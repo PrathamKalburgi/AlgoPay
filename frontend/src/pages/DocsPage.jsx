@@ -47,10 +47,11 @@ export default function DocsPage() {
         <article className="ap-prose">
           {section === "quickstart" && (
             <>
-              <h2>Complete Working Quickstart</h2>
+              <h2>Integration Pattern (fill in env &amp; signer)</h2>
               <p>
-                Install the SDK tarball (Node.js 20+ required for server signing; browser apps may
-                import <code>@algopayoracle/oracle-sdk/verify</code>).
+                For an immediately runnable script with zero placeholders, run{" "}
+                <code>node sdk/examples/quickstart.js</code>. Below is the full server-side
+                pattern once your signer, RPC client, and provider keys are configured:
               </p>
               <CodeBlock
                 filename="1. install & run bundled ESM example"
@@ -373,9 +374,8 @@ const result = await client.verifyAndCommit({
                     <tr><td><code>ALLOWED_ORIGINS</code></td><td>Yes</td><td>Comma-separated frontend origins allowed by CORS.</td></tr>
                     <tr><td><code>SSE_TOKEN_SECRET</code></td><td>Yes</td><td>HMAC secret for short-lived SSE tokens.</td></tr>
                     <tr><td><code>DEMO_MODE</code></td><td>Must be <code>false</code></td><td>Unmounts <code>/demo/simulate/*</code> and disables legacy simulated x402 routes.</td></tr>
-                    <tr><td><code>RAZORPAY_KEY_ID</code> / <code>_SECRET</code> / <code>_WEBHOOK_SECRET</code></td><td>For Razorpay</td><td>Enables orders, HMAC webhooks, and read-only status lookups.</td></tr>
-                    <tr><td><code>STRIPE_WEBHOOK_SECRET</code> / <code>STRIPE_API_KEY</code></td><td>For Stripe</td><td>Enables webhook HMAC and optional PaymentIntent status lookup.</td></tr>
-                    <tr><td><code>X402_FACILITATOR_URL</code></td><td>For x402</td><td>Defaults to <code>https://facilitator.goplausible.xyz</code> on TestNet.</td></tr>
+                    <tr><td><code>READ_API_KEY</code> / <code>PUBLIC_READ_ENABLED</code></td><td>Yes (in prod)</td><td>Protects <code>/cases*</code> &amp; <code>/dashboard/transactions</code> in production unless explicitly opted into synthetic public reads.</td></tr>
+                    <tr><td><code>X402_FACILITATOR_URL</code> / <code>X402_PAY_TO</code></td><td>For x402</td><td>Enables <code>/x402/v2/resource/:slug</code> (defaults TestNet facilitator to <code>https://facilitator.goplausible.xyz</code>).</td></tr>
                   </tbody>
                 </table>
               </div>

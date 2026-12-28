@@ -115,6 +115,8 @@ export interface PublicAppDeps {
   x402NetworkCaip2?: string;
   x402Catalog?: Record<string, X402ResourceCatalogEntry>;
   requireOperatorAuth?: (req: Request, res: Response) => boolean;
+  /** Optional read-auth guard applied to /cases* and /dashboard/transactions in production. */
+  requireReadAuth?: (req: Request, res: Response) => boolean;
   logger?: ReturnType<typeof createRedactedLogger>;
 }
 
@@ -368,6 +370,80 @@ export function createPublicApp(deps: PublicAppDeps): Express {
     res.status(503).json({ error: "no payment provider configured" });
   });
 
+  // Shared idempotent helper so /verify-payment and /webhook/:provider always
+  // converge onto the same payment_cases + StatusReceipt v2 record regardless of arrival order.
+  const ensureCaseForPayment = async (opts: {
+    event: PaymentEventV2;
+    orderId: string | null;
+    paymentState: "SETTLED" | "SETTLEMENT_PENDING";
+    source: string;
+    sourceEventId: string;
+    provenance: Record<string, unknown>;
+    anchoringEnabled: boolean;
+  }) => {
+    if (!deps.caseRepo || !deps.receiptSigner) return null;
+    const metaHex = bytesToHex(opts.event.metadata_hash);
+    const termsFp = computePaymentTermsFingerprint({
+      method: "POST",
+      path: `/payments/${opts.event.provider}`,
+      amount_minor: opts.event.amount_minor,
+      currency: opts.event.currency,
+      payTo: env.ALGO_APP_ID ? `app:${env.ALGO_APP_ID}` : "offchain:backend",
+      resource_request_hash: metaHex,
+    });
+    return deps.caseRepo.createCaseWithReceipt(
+      {
+        idempotency_key: `pay:${opts.event.canonical_id}`,
+        canonical_id: opts.event.canonical_id,
+        provider: opts.event.provider,
+        payment_id: opts.event.payment_id,
+        order_id: opts.orderId,
+        payment_terms_fingerprint: termsFp,
+        merchant_metadata_hash: metaHex,
+        application_id: env.ALGO_APP_ID ? `app:${env.ALGO_APP_ID}` : "offchain:backend",
+        target_app_id: 0,
+        auth_context_hash: metaHex,
+        provenance_json: opts.provenance,
+        amount_minor: opts.event.amount_minor,
+        currency: opts.event.currency,
+        action: opts.event.action,
+        payment_state: opts.paymentState,
+        fulfillment_state: "NOT_STARTED",
+        attestation_state:
+          opts.paymentState === "SETTLED" && opts.anchoringEnabled
+            ? "QUEUED"
+            : opts.anchoringEnabled
+              ? "NOT_REQUESTED"
+              : "SKIPPED_OFFCHAIN_ONLY",
+        anchoring_enabled: opts.anchoringEnabled,
+        event_type:
+          opts.paymentState === "SETTLED"
+            ? "PAYMENT_SETTLED"
+            : "PAYMENT_SETTLEMENT_PENDING",
+        source: opts.source,
+        source_event_id: opts.sourceEventId,
+        payload: {
+          provider: opts.event.provider,
+          amount_minor: opts.event.amount_minor,
+          currency: opts.event.currency,
+          action: opts.event.action,
+          provenance: opts.provenance,
+        },
+        outbox_jobs:
+          opts.paymentState === "SETTLEMENT_PENDING"
+            ? [
+                {
+                  topic: "reconcile-payment",
+                  job_key: `reconcile-payment:${opts.event.canonical_id}:0`,
+                  payload: { canonical_id: opts.event.canonical_id },
+                },
+              ]
+            : undefined,
+      },
+      deps.receiptSigner,
+    );
+  };
+
   // ── Client payment verification (server-bound order metadata) ───────────────
   app.post("/verify-payment", limiterPayment, async (req: Request, res: Response) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -378,6 +454,12 @@ export function createPublicApp(deps: PublicAppDeps): Express {
 
     let event: PaymentEventV2;
     let effectiveOrderId: string | null = orderId ?? null;
+    let isAuthoritativelyCaptured = true;
+    let clientProvenance: Record<string, unknown> = {
+      source: "demo",
+      verification_method: "local_simulation",
+      evidence_digest: canonicalJsonHash({ demo: true }),
+    };
 
     if (razorpayPaymentId && razorpaySignature) {
       const razorpay = deps.adapters?.razorpay;
@@ -401,6 +483,38 @@ export function createPublicApp(deps: PublicAppDeps): Express {
         req.log?.warn({ err, razorpay_payment_id: razorpayPaymentId }, "client payment rejected");
         res.status(401).json({ success: false, error: "invalid payment signature or order expired" });
         return;
+      }
+
+      // P0 guardrail: Checkout callback signature alone does NOT prove Razorpay captured funds.
+      // Confirm authoritative status via read-only GET /v1/payments/:id before final attestation.
+      try {
+        const lookup = await razorpay.getPaymentStatus(event.payment_id);
+        if (lookup.status === "FAILED") {
+          res.status(402).json({
+            success: false,
+            error: "payment failed at provider",
+            canonical_id: event.canonical_id,
+          });
+          return;
+        }
+        isAuthoritativelyCaptured = lookup.status === "SETTLED";
+        clientProvenance = (lookup.provenance as unknown as Record<string, unknown>) ?? {
+          source: "razorpay",
+          verification_method: "client_signature_plus_api",
+          raw_status: lookup.status.toLowerCase(),
+        };
+      } catch (err) {
+        req.log?.warn(
+          { err, canonical_id: event.canonical_id },
+          "razorpay capture check failed; holding payment in SETTLEMENT_PENDING",
+        );
+        isAuthoritativelyCaptured = false;
+        clientProvenance = {
+          source: "razorpay",
+          verification_method: "client_signature_plus_api",
+          settlement_certainty: "pending",
+          raw_status: "lookup_error",
+        };
       }
     } else {
       if (!env.DEMO_MODE) {
@@ -441,30 +555,18 @@ export function createPublicApp(deps: PublicAppDeps): Express {
       metadata_hash: event.metadata_hash,
     });
 
+    // Always converge onto the unified idempotent case/receipt record regardless of arrival order.
+    await ensureCaseForPayment({
+      event,
+      orderId: effectiveOrderId,
+      paymentState: isAuthoritativelyCaptured ? "SETTLED" : "SETTLEMENT_PENDING",
+      source: `${event.provider}:verify-payment`,
+      sourceEventId: `vp:${event.canonical_id}:${isAuthoritativelyCaptured ? "captured" : "pending"}`,
+      provenance: clientProvenance,
+      anchoringEnabled: env.ALGOPAY_ANCHOR_ENABLED,
+    });
+
     const jobId = toBullMqJobId(row.canonical_id);
-
-    if (inserted) {
-      await queue.enqueue(row);
-      if (effectiveOrderId) {
-        await eventBus.publish({
-          order_id: effectiveOrderId,
-          canonical_id: row.canonical_id,
-          step: "queued",
-          status: "queued",
-          ts: new Date().toISOString(),
-        });
-      }
-      res.status(202).json({
-        accepted: true,
-        deduplicated: false,
-        canonical_id: row.canonical_id,
-        status: row.status,
-        jobId,
-      });
-      return;
-    }
-
-    metrics.dedupeHitsTotal.inc({ source: "verify-payment", provider: event.provider });
     let current = row;
     if (effectiveOrderId && !current.order_id) {
       const attached = await settlementRepo.attachOrderIdIfNull(
@@ -476,7 +578,10 @@ export function createPublicApp(deps: PublicAppDeps): Express {
       } else {
         current = (await settlementRepo.findByCanonicalId(current.canonical_id)) ?? current;
       }
-      if (current.status !== "confirmed") {
+    }
+
+    if (!isAuthoritativelyCaptured) {
+      if (effectiveOrderId && current.status !== "confirmed") {
         const step = current.status === "dead_letter" ? "failed" : current.status;
         await eventBus.publish({
           order_id: effectiveOrderId,
@@ -486,6 +591,48 @@ export function createPublicApp(deps: PublicAppDeps): Express {
           ts: new Date().toISOString(),
         });
       }
+      res.status(202).json({
+        accepted: true,
+        deduplicated: !inserted,
+        canonical_id: current.canonical_id,
+        status: inserted ? "settlement_pending" : current.status,
+        message: "Payment signature verified, awaiting authoritative capture confirmation.",
+        jobId,
+      });
+      return;
+    }
+
+    if (inserted) {
+      await queue.enqueue(current);
+      if (effectiveOrderId) {
+        await eventBus.publish({
+          order_id: effectiveOrderId,
+          canonical_id: current.canonical_id,
+          step: "queued",
+          status: "queued",
+          ts: new Date().toISOString(),
+        });
+      }
+      res.status(202).json({
+        accepted: true,
+        deduplicated: false,
+        canonical_id: current.canonical_id,
+        status: current.status,
+        jobId,
+      });
+      return;
+    }
+
+    metrics.dedupeHitsTotal.inc({ source: "verify-payment", provider: event.provider });
+    if (effectiveOrderId && !row.order_id && current.status !== "confirmed") {
+      const step = current.status === "dead_letter" ? "failed" : current.status;
+      await eventBus.publish({
+        order_id: effectiveOrderId,
+        canonical_id: current.canonical_id,
+        step,
+        status: step,
+        ts: new Date().toISOString(),
+      });
     }
 
     if (current.status === "confirmed") {
@@ -556,63 +703,25 @@ export function createPublicApp(deps: PublicAppDeps): Express {
         metadata_hash: event.metadata_hash,
       });
 
-      // Mirror real verified webhooks into append-only `payment_cases` + v2 StatusReceipt.
-      if (inserted && deps.caseRepo && deps.receiptSigner) {
-        const metaHex = bytesToHex(event.metadata_hash);
-        const termsFp = computePaymentTermsFingerprint({
-          method: "POST",
-          path: `/webhook/${provider}`,
-          amount_minor: event.amount_minor,
-          currency: event.currency,
-          payTo: env.ALGO_APP_ID ? `app:${env.ALGO_APP_ID}` : "offchain:backend",
-          resource_request_hash: metaHex,
-        });
-        await deps.caseRepo
-          .createCaseWithReceipt(
-            {
-              idempotency_key: `wh:${event.canonical_id}`,
-              canonical_id: event.canonical_id,
-              provider: event.provider,
-              payment_id: event.payment_id,
-              order_id: webhookOrderId ?? null,
-              payment_terms_fingerprint: termsFp,
-              merchant_metadata_hash: metaHex,
-              application_id: env.ALGO_APP_ID ? `app:${env.ALGO_APP_ID}` : "offchain:backend",
-              target_app_id: 0,
-              auth_context_hash: metaHex,
-              provenance_json: provenance
-                ? (provenance as unknown as Record<string, unknown>)
-                : {
-                    source: event.provider,
-                    verification_method: "webhook_hmac",
-                    evidence_digest: canonicalJsonHash({ payment_id: event.payment_id }),
-                  },
-              amount_minor: event.amount_minor,
-              currency: event.currency,
-              action: event.action,
-              payment_state: "SETTLED",
-              fulfillment_state: "NOT_STARTED",
-              attestation_state: env.ALGOPAY_ANCHOR_ENABLED ? "QUEUED" : "SKIPPED_OFFCHAIN_ONLY",
-              anchoring_enabled: env.ALGOPAY_ANCHOR_ENABLED,
-              event_type: "PAYMENT_WEBHOOK_VERIFIED",
-              source: provenance?.verifier_id ?? `${provider}:webhook`,
-              source_event_id: `wh:${event.canonical_id}:${
-                provenance ? hashPaymentProvenance(provenance).slice(0, 12) : "1"
-              }`,
-              payload: {
-                provider: event.provider,
-                amount_minor: event.amount_minor,
-                currency: event.currency,
-                action: event.action,
-                provenance: provenance ?? null,
-              },
+      // Always ensure the unified idempotent payment_cases + StatusReceipt v2 record exists,
+      // even when /verify-payment won the settlementRepo race (inserted === false).
+      await ensureCaseForPayment({
+        event,
+        orderId: webhookOrderId ?? null,
+        paymentState: "SETTLED",
+        source: provenance?.verifier_id ?? `${provider}:webhook`,
+        sourceEventId: `wh:${event.canonical_id}:${
+          provenance ? hashPaymentProvenance(provenance).slice(0, 12) : "1"
+        }`,
+        provenance: provenance
+          ? (provenance as unknown as Record<string, unknown>)
+          : {
+              source: event.provider,
+              verification_method: "webhook_hmac",
+              evidence_digest: canonicalJsonHash({ payment_id: event.payment_id }),
             },
-            deps.receiptSigner,
-          )
-          .catch((err) => {
-            req.log?.warn({ err, canonical_id: event.canonical_id }, "caseRepo mirror failed");
-          });
-      }
+        anchoringEnabled: env.ALGOPAY_ANCHOR_ENABLED,
+      });
 
       const jobId = toBullMqJobId(row.canonical_id);
       if (inserted) {
@@ -786,6 +895,7 @@ export function createPublicApp(deps: PublicAppDeps): Express {
   });
 
   app.get("/dashboard/transactions", limiterDefault, async (req: Request, res: Response) => {
+    if (deps.requireReadAuth && !deps.requireReadAuth(req, res)) return;
     const limit = Math.min(Math.max(Number(req.query.limit ?? 25), 1), 100);
     const offset = Math.max(Number(req.query.offset ?? 0), 0);
     const status =
@@ -817,6 +927,7 @@ export function createPublicApp(deps: PublicAppDeps): Express {
         appId: env.ALGO_APP_ID,
         explorerBase: oracleInfo.explorer_base,
         requireOperatorAuth: deps.requireOperatorAuth,
+        requireReadAuth: deps.requireReadAuth,
       }),
     );
     app.use(

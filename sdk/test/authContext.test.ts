@@ -94,6 +94,23 @@ describe("AuthorizationContextV1 (Option A fixed-layout binary preimage)", () =>
     expect(hashAuthorizationContextHex(baseCtx({ provenance_hash: "44".repeat(32) }))).not.toBe(h0);
     // Raw Uint8Array matches hex
     expect(bytesToHex(hashAuthorizationContext(baseCtx()))).toBe(h0);
+    // Reject expires_at <= issued_at to align with AlgoPayOracleV2
+    expect(() => buildAuthorizationContextPreimage(baseCtx({ expires_at: 1735000000 }))).toThrow(
+      /expires_at/,
+    );
+    // Reject missing/zero beneficiary when targeting an on-chain app (target_app_id > 0)
+    expect(() =>
+      buildAuthorizationContextPreimage(baseCtx({ target_app_id: 782200999, beneficiary: "" })),
+    ).toThrow(/beneficiary/);
+    expect(() =>
+      buildAuthorizationContextPreimage(
+        baseCtx({ target_app_id: 782200999, beneficiary: new Uint8Array(32) }),
+      ),
+    ).toThrow(/beneficiary/);
+    // Off-chain target_app_id = 0 may omit beneficiary
+    expect(() =>
+      buildAuthorizationContextPreimage(baseCtx({ target_app_id: 0, beneficiary: "" })),
+    ).not.toThrow();
   });
 });
 

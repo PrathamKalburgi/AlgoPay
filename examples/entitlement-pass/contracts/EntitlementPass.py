@@ -158,6 +158,7 @@ class EntitlementPass(ARC4Contract):
         assert amt >= self.min_amount_minor, "amount below entitlement minimum"
         assert log_timestamp == ts, "issued_at mismatch"
         assert log_expires_at == exp, "expires_at mismatch"
+        assert beneficiary.bytes != op.bzero(32), "beneficiary cannot be zero address"
 
         # Reconstruct exact Option A AuthorizationContextV1 binary preimage.
         preimage = (
@@ -200,6 +201,7 @@ class EntitlementPass(ARC4Contract):
         rec = self.entitlements[box_key].copy()
         assert Txn.sender == rec.beneficiary.native, "only beneficiary may redeem"
         assert rec.status.as_uint64() == STATUS_ACTIVE, "entitlement is not active"
+        assert Global.latest_timestamp <= rec.expires_at.as_uint64(), "entitlement expired"
         rec.status = arc4.UInt64(STATUS_REDEEMED)
         self.entitlements[box_key] = rec.copy()
 

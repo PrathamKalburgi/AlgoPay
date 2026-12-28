@@ -303,7 +303,6 @@ export async function processSettlementJob(
 
     // Sign fresh UTC timestamp at execution time — never rely on enqueuedAtSecs!
     const freshNowSecs = deps.nowSecs ? deps.nowSecs() : Math.floor(Date.now() / 1000);
-    await emitStep(deps.eventBus, row.order_id, row.canonical_id, "simulated");
     await deps.repo.updateStatus(row.canonical_id, { status: "submitting" });
     await emitStep(deps.eventBus, row.order_id, row.canonical_id, "submitting");
     await appendAttestationEvent("ATTESTATION_SUBMITTED", "SUBMITTED", {

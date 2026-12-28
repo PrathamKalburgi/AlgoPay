@@ -15,6 +15,7 @@ import {
   RazorpayAdapter,
   StripeAdapter,
 } from "@algopayoracle/oracle-sdk/adapters";
+import { X402FacilitatorClient } from "@algopayoracle/oracle-sdk/adapters/x402";
 import { createOrderStore } from "@algopayoracle/oracle-sdk/stores";
 import { createAdminApp, createAdminLogBroadcaster } from "./adminApp.js";
 import { createPublicApp } from "./app.js";
@@ -249,6 +250,39 @@ async function main() {
       ? algosdk.getApplicationAddress(env.ALGO_APP_ID).toString()
       : null;
 
+  const x402Facilitator =
+    env.X402_FACILITATOR_URL && env.X402_PAY_TO
+      ? new X402FacilitatorClient({ facilitatorUrl: env.X402_FACILITATOR_URL })
+      : undefined;
+  const x402NetworkCaip2 =
+    env.X402_NETWORK_CAIP2 ??
+    (env.ALGO_NETWORK === "testnet"
+      ? "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="
+      : undefined);
+
+  const requireReadAuth =
+    env.NODE_ENV === "production" && !env.PUBLIC_READ_ENABLED
+      ? (req: import("express").Request, res: import("express").Response) => {
+          const apiKeyHdr = req.headers["x-api-key"];
+          const auth = req.headers.authorization;
+          const bearer =
+            typeof auth === "string" && auth.startsWith("Bearer ")
+              ? auth.slice(7).trim()
+              : undefined;
+          const candidate =
+            typeof apiKeyHdr === "string" && apiKeyHdr.length > 0 ? apiKeyHdr : bearer;
+          if (env.READ_API_KEY && candidate === env.READ_API_KEY) {
+            return true;
+          }
+          const check = verifyAdminSessionToken(candidate, env.ADMIN_SESSION_SECRET);
+          if (check.valid) return true;
+          res.status(401).json({
+            error: "read auth required (provide x-api-key or operator session, or set PUBLIC_READ_ENABLED=true for synthetic demo)",
+          });
+          return false;
+        }
+      : undefined;
+
   const publicApp = createPublicApp({
     env,
     orderStore,
@@ -258,6 +292,10 @@ async function main() {
     caseRepo,
     receiptSigner: signers.primary,
     caseWakeupBus,
+    x402Facilitator,
+    x402PayTo: env.X402_PAY_TO ?? undefined,
+    x402NetworkCaip2,
+    requireReadAuth,
     requireOperatorAuth:
       env.NODE_ENV === "production"
         ? (req, res) => {

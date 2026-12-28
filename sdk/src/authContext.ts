@@ -245,7 +245,12 @@ export function buildAuthorizationContextPreimage(ctx: AuthorizationContextV1): 
   );
   const provenanceHash = parseBytes32Strict(ctx.provenance_hash, "provenance_hash", true);
   const issuedAt = parseUint64(ctx.issued_at, "issued_at", 0n);
-  const expiresAt = parseUint64(ctx.expires_at, "expires_at", issuedAt);
+  const expiresAt = parseUint64(ctx.expires_at, "expires_at", issuedAt + 1n);
+  if (targetAppId > 0n && beneficiary.every((b) => b === 0)) {
+    throw new ConfigError(
+      "AuthorizationContextV1: non-zero beneficiary is required when target_app_id > 0",
+    );
+  }
 
   return concatBytes(
     AUTH_CONTEXT_DOMAIN_BYTES,

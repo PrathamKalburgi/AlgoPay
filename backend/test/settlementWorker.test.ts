@@ -143,7 +143,6 @@ describe("processSettlementJob", () => {
 
     expect(events.map((e) => e.step)).toEqual([
       "signing",
-      "simulated",
       "submitting",
       "confirmed",
     ]);
