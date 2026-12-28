@@ -2,12 +2,12 @@ import { useState } from "react";
 import CodeBlock from "../components/CodeBlock";
 
 const DOC_SECTIONS = [
-  { id: "quickstart", label: "Complete Quickstart" },
-  { id: "schemas", label: "Request & Response Schemas" },
-  { id: "errors", label: "Errors & Retry Semantics" },
-  { id: "providers", label: "Provider Verification" },
-  { id: "contract", label: "Consuming Contract" },
-  { id: "deploy", label: "Env & Deployment" },
+  { id: "quickstart", label: "1. Run & Quickstart" },
+  { id: "providers", label: "2. Verify Providers" },
+  { id: "contract", label: "3. Check in Your Contract" },
+  { id: "deploy", label: "4. Deploy Your Oracle" },
+  { id: "schemas", label: "Schemas & Bundles" },
+  { id: "errors", label: "Errors & Retries" },
   { id: "architecture", label: "Architecture & Scoping" },
   { id: "security", label: "Security & Cryptography" },
 ];

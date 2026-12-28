@@ -326,6 +326,7 @@ async function main() {
     },
     oracleInfo: {
       oracle_key_id: Buffer.from(signers.primary.keyId).toString("base64"),
+      oracle_public_key_b64: Buffer.from(signers.primary.publicKey).toString("base64"),
       scheme_id: signers.primary.schemeId,
       genesis_hash: knownGh ? Buffer.from(knownGh).toString("base64") : "",
       explorer_base: explorerBase,

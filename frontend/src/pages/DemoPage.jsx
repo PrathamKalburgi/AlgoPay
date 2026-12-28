@@ -59,7 +59,7 @@ function readInitialScenario() {
   } catch {
     /* ignore storage errors */
   }
-  return "flow-a";
+  return "happy-path";
 }
 
 function nowTs() {

@@ -68,6 +68,7 @@ const CreateOrderSchema = z
 
 export interface PublicAppOracleInfo {
   oracle_key_id: string;
+  oracle_public_key_b64?: string;
   scheme_id: number;
   genesis_hash: string;
   explorer_base: string;
@@ -932,6 +933,9 @@ export function createPublicApp(deps: PublicAppDeps): Express {
   app.get("/dashboard/stats", limiterDefault, async (_req: Request, res: Response) => {
     const base = {
       oracle_key_id: oracleInfo.oracle_key_id,
+      ...(oracleInfo.oracle_public_key_b64
+        ? { oracle_public_key_b64: oracleInfo.oracle_public_key_b64 }
+        : {}),
       scheme_id: oracleInfo.scheme_id,
       network: env.ALGO_NETWORK,
       genesis_hash: oracleInfo.genesis_hash,
